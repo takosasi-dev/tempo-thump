@@ -152,8 +152,9 @@ def _smooth(obj):
         p.use_smooth = True
 
 
-def shape(kind, name, size, loc, hexcol, line="#1a1420", rot=(0, 0, 0)):
-    """kind: "ball"(size = 半径 (x, y, z))・"box"(size = 寸法、角を丸める)・"cyl"(size = (半径, 長さ))。"""
+def shape(kind, name, size, loc, hexcol, line="#1a1420", rot=(0, 0, 0), steps=(0.58, 0.8, 1.0), line_w=0.028):
+    """kind: "ball"(size = 半径 (x, y, z))・"box"(size = 寸法、角を丸める)・"cyl"(size = (半径, 長さ))・"cone"(size = (下の半径, 上の半径, 長さ))。
+    steps はトゥーンの影の段(光る物は (1, 1, 1) で平らに塗る)。line_w は輪郭の太さ(m)。"""
     import bmesh
     me = bpy.data.meshes.new(name)
     bm = bmesh.new()
@@ -167,16 +168,29 @@ def shape(kind, name, size, loc, hexcol, line="#1a1420", rot=(0, 0, 0)):
         bmesh.ops.bevel(bm, geom=bm.verts[:] + bm.edges[:], offset=r, segments=4, affect="EDGES", profile=0.5)
     elif kind == "cyl":
         bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=size[0], radius2=size[0], depth=size[1])
+    elif kind == "cone":
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=size[0], radius2=size[1], depth=size[2])
     bm.to_mesh(me)
     bm.free()
     obj = _link(bpy.data.objects.new(name, me))
     obj.location = loc
     obj.rotation_euler = [math.radians(a) for a in rot]
     _smooth(obj)
-    obj.data.materials.append(toon(hexcol))
+    obj.data.materials.append(toon(hexcol, tuple(steps)))
     if line:
-        outline(obj, line)
+        outline(obj, line, line_w)
     return obj
+
+
+def visible_in(obj, ranges):
+    """obj を描くのは ranges [(始め, 終わり)] のコマの間だけ(hide_render をコマで切り替える。予兆の光る拳・盾など)。"""
+    obj.hide_render = True
+    obj.keyframe_insert("hide_render", frame=0)
+    for s, e in ranges:
+        obj.hide_render = False
+        obj.keyframe_insert("hide_render", frame=s)
+        obj.hide_render = True
+        obj.keyframe_insert("hide_render", frame=e + 1)
 
 
 # ---------- 骨 ----------
@@ -243,13 +257,16 @@ def render_thing(name, out_root):
     camera(sc, info["size_px"], info["center_m"])
     pivot = to_px(*info["pivot_m"], info["size_px"], info["center_m"])
     meta = {"name": name, "size": list(info["size_px"]), "animations": {}}
+    if "pack" in info:  # "crop": pack.py がコマを絵のある所で切り詰めて詰める(大きな枠の物。枠が空いている分の絵の大きさを減らす)
+        meta["pack"] = info["pack"]
     for anim, a in info["animations"].items():
         folder = out_root / name / anim
         folder.mkdir(parents=True, exist_ok=True)
         for old in folder.glob("*.png"):
             old.unlink()
         frames = []
-        step = FPS // FRAMES_PER_BEAT if "beats" in a else a.get("step", 2)
+        # 拍の長さの動きは 1 拍 FRAMES_PER_BEAT コマ。per_beat で減らせる(繰り返す動き・大きな物。絵の大きさを抑える)
+        step = FPS // a.get("per_beat", FRAMES_PER_BEAT) if "beats" in a else a.get("step", 2)
         src = list(range(a["start"], a["end"] + 1, step))
         for i, f in enumerate(src):
             sc.frame_set(f)

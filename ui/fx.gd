@@ -9,6 +9,7 @@ var shake_scale := 1.0  # 0・0.5・1(B.SHAKE_LEVELS)
 var flash_on := true
 var flashes := {}  # 敵の id → 光り始めた ms
 var downs := {}  # 敵の id → 倒れた ms
+var hits := {}  # 敵の id → 殴られた ms(揺れ・吹き飛ぶ絵。光の設定に関わらず持つ)
 var sparks: Array = []  # 当たりの印 {id, timing, heavy, guarded, at}
 var counter_at := -100000  # 見切り避けをした ms(字を出す)
 var judge_text := {}  # {timing, at}。押した時の判定
@@ -22,6 +23,7 @@ func on_event(e: Dictionary, now: int) -> void:
 	match e["type"]:
 		"hit":
 			_flash(int(e["target"]), now)
+			hits[int(e["target"])] = now
 			var heavy: bool = e["by"] == "heavy"
 			sparks.append({"id": int(e["target"]), "timing": e["timing"], "heavy": heavy, "guarded": bool(e.get("guarded", false)), "at": now})
 			_shake(float(B.SHAKE_HIT[e["timing"]]) + (B.SHAKE_HEAVY_ADD if heavy and e["timing"] != "miss" else 0.0), now)
@@ -99,6 +101,14 @@ func down_t(id: int, now: int) -> float:
 	if not downs.has(id):
 		return -1.0
 	return clampf(float(now - int(downs[id])) / B.DOWN_FADE_MS, 0.0, 1.0)
+
+
+## 殴られた敵の絵の進み(0〜1。ENEMY_HURT_MS で 1)。殴られていない・過ぎた時は -1。
+func hurt_t(id: int, now: int) -> float:
+	if not hits.has(id):
+		return -1.0
+	var t := float(now - int(hits[id])) / B.ENEMY_HURT_MS
+	return t if t >= 0.0 and t < 1.0 else -1.0
 
 
 ## 乗り続けた数の字の跳ね(1 が普段)。

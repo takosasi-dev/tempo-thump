@@ -1,6 +1,8 @@
 # 面の画面: 毎フレーム「入力を渡す → 曲の位置まで world を進める」(D-1・§9.5)、snapshot を描き events を演出と音に。判定・評価は core だけ。
 # 一時停止(FR-17): 曲を止め、戻る時は止めた所の次の拍の頭の 4 拍前から曲を流して 4・3・2・1 を数える。曲が止めた所に戻るまで入力は捨て、core も進まない(tick は戻らない)。
 # 曲の終わりで finished(評価)、体力 0 なら倒れて曲の最初から(FR-11)。曲の位置が進まなければ no_audio(§10)。bot_inputs があれば記録の入力を流す(smoke)。
+# 絵(Phase 5): 区域の背景 2 枚(手前は拍で少し沈んで明るむ。揺れ 0・光なしで止まる)、敵とボスは Blender のシートを snapshot の状態で選んで描く(ui/enemy_art.gd)。
+# 数え 3・2・1 の丸・殴る「!」・突進の筋・地鳴らしの波は絵の上に重ねる。白く光る 1 コマは白く塗る材質の層(flash)で描く。
 extends Node2D
 
 const B := preload("res://core/balance.gd")
@@ -15,6 +17,9 @@ const Sfx := preload("res://audio/sfx.gd")
 const Actor := preload("res://ui/actor.gd")
 const Kit := preload("res://ui/kit.gd")
 const Fx := preload("res://ui/fx.gd")
+const Sprites := preload("res://ui/sprites.gd")
+const EnemyArt := preload("res://ui/enemy_art.gd")
+const WHITE_SHADER := "shader_type canvas_item;\nvoid fragment() {\n\tCOLOR = vec4(1.0, 1.0, 1.0, texture(TEXTURE, UV).a * COLOR.a);\n}\n"
 
 signal finished(result: Dictionary)
 signal pause_requested
@@ -24,6 +29,7 @@ const FLOOR_Y := 560.0
 const RING := Vector2(64.0, 16.0)  # 拍の輪の一番大きい時の横・縦の半径(足元の楕円)
 const ENEMY_H := 140.0
 const BOSS_R := 84.0
+const BOSS_COUNT_Y := 300.0  # ボスの数えの丸の高さ(床から px)。予兆で振り上げた光る拳(床から約 240 px)に重ねない
 const PRESS_ACTIONS := ["jump", "light", "heavy", "dodge"]
 
 var stage_id := ""
@@ -38,8 +44,13 @@ var snap: Dictionary = {}
 var fx := Fx.new()
 var sfx: Sfx
 var music: Music
+var back := Node2D.new()  # 区域の背景(画面の揺れでは動かさない。拍で少し揺れる)
 var view := Node2D.new()  # 床・敵・殴る人。揺れはこのノードの位置で出す
+var flash := Node2D.new()  # 白く光る 1 コマ(view の子。白く塗る材質で、光った敵の絵を重ねる)
 var top := Node2D.new()  # 字(揺らさない)
+var art := {}  # 絵の物 → シート(面に出る敵・ボスの持ち物・区域の背景だけ読む)
+var bg_name := ""  # 区域の背景の物(bg_1〜bg_4)
+var _lit: Array = []  # このフレームに白く光らせる絵 [シート, 動き, コマ, 足元, 向き]
 var actor: Actor
 var mode := "play"  # play・paused・count_in・done
 var attempt := 0  # 何回目の通しか(倒れてやり直すと 1 増える)
@@ -80,16 +91,35 @@ func _ready() -> void:
 	add_child(sfx)
 	music = Music.new()
 	add_child(music)
+	add_child(back)
 	add_child(view)
 	add_child(top)
+	back.draw.connect(_draw_back)
 	view.draw.connect(_draw_view)
 	top.draw.connect(_draw_top)
+	load_art()
 	if not sheet.is_empty():
 		actor = Actor.new()
 		view.add_child(actor)
 		actor.setup(sheet, "idle")
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = WHITE_SHADER
+	flash.material = mat
+	view.add_child(flash)  # 殴る人より後(上)に描く
+	flash.draw.connect(_draw_flash)
 	music.setup(Chart.path_of(stage_id).get_base_dir(), stage["music"])
 	start()
+
+
+## 面に出る敵・ボスの持ち物・区域の背景のシートを読む(区域の外の面 check・test は区域 1 の背景)。読めない物は描かない。
+func load_art() -> void:
+	var area := int(stage_id.get_slice("-", 0)) if stage_id.contains("-") else 1
+	bg_name = "bg_%d" % clampi(area, 1, B.AREAS)
+	for thing: String in EnemyArt.things_in(stage) + [bg_name]:
+		var s := Sprites.load_sheet(thing)
+		if not s.is_empty():
+			art[thing] = s
 
 
 ## 面を最初から(曲も最初から。FR-11)。
@@ -187,7 +217,9 @@ func _process(_delta: float) -> void:
 				start()
 	_update_actor()
 	view.position = fx.offset(now)
+	back.queue_redraw()
 	view.queue_redraw()
+	flash.queue_redraw()
 	top.queue_redraw()
 
 
@@ -265,16 +297,20 @@ func _on_event(e: Dictionary, now: int) -> void:
 	_count(t if t != "judge" and t != "hit" else "%s_%s" % [t, e["timing"]])
 	match t:
 		"hit":
-			sfx.play("heavy" if e["by"] == "heavy" and e["timing"] != "miss" else "hit_" + str(e["timing"]))
-			if e["guarded"]:
+			if e["guarded"]:  # 盾に止められた
+				sfx.play("block")
 				_count("hit_guarded")
+			else:
+				sfx.play("heavy" if e["by"] == "heavy" and e["timing"] != "miss" else "hit_" + str(e["timing"]))
 			if e["counter"]:
 				_count("hit_counter")
 		"dodge":
 			sfx.play("dodge")
 			if e["counter"]:
+				sfx.play("counter")
 				_count("dodge_counter")
-		"enemy_count":
+		"enemy_count":  # 数え 3・2・1 の小さな音(数えが進むほど高い。同じフレームの数えは 1 つ)
+			sfx.play("count", float(B.COUNT_PITCH.get(int(e["n"]), 1.0)))
 			if int(e["half"]) % 2 == 1:  # 裏拍の数え = 縮んだ数え
 				_count("count_fast")
 		"enemy_attack":
@@ -283,20 +319,27 @@ func _on_event(e: Dictionary, now: int) -> void:
 				if en.id == int(e["id"]):
 					_count("attack_" + en.kind)
 		"guard_break", "stagger":
-			sfx.play("heavy")
+			sfx.play("clang")
 			if t == "stagger":
 				_stagger_at = now
 		"hurt":
 			sfx.play("hurt")
 		"down":
 			sfx.play("down")
+		"jump":
+			sfx.play("jump")
+		"streak_break":
+			sfx.play("streak_break")
 		"boss_phase":
+			sfx.play("boss_phase")
 			_boss_text = S.BOSS_PHASE_NAMES[e["phase"]]
 			_boss_text_at = now
 		"fever_start", "fever_end":  # 曲の fever の層は小節の頭で切り替える(FR-9。event が小節の頭で出る)
 			music.set_fever(t == "fever_start")
+			sfx.play(t)
 			_count("fever_layer_switch")
 		"stage_end", "stage_fail":
+			sfx.play("clear" if t == "stage_end" else "fail")
 			_result = e
 
 
@@ -329,7 +372,10 @@ func _update_actor() -> void:
 		"dodge" when has.call("dodge"):  # 下がる長さ(tick)で全部のコマを流す
 			var ticks: float = ph * 60.0 * B.TICK_HZ / float(stage["bpm"])
 			actor.show_frame("dodge", floori(ticks / B.DODGE_TICKS * frames.get_frame_count("dodge")), face)
-		_:  # 待機。被弾は被弾の絵が無いので、待機の絵を赤くする(絵の作り込みは Phase 5)
+		"hurt" when has.call("hurt"):  # 被弾の無敵の長さ(tick)で全部のコマを流す(色も少し赤く)
+			var ticks: float = ph * 60.0 * B.TICK_HZ / float(stage["bpm"])
+			actor.show_frame("hurt", floori(ticks / B.HURT_INVULN_TICKS * frames.get_frame_count("hurt")), face)
+		_:  # 待機
 			actor.show_frame("idle", _loop_frame("idle", float(snap["beat"]["index"]) + float(snap["beat"]["phase"])), face)
 	var c := Kit.C_HURT if anim == "hurt" else Color.WHITE
 	c.a = 0.55 if bool(p["invuln"]) else 1.0
@@ -344,8 +390,10 @@ func _loop_frame(anim: String, beat_pos: float) -> int:
 
 func _draw_view() -> void:
 	draws += 1
-	view.draw_rect(Rect2(-40, FLOOR_Y, 1360, 200), Kit.C_BG_FLOOR)
+	if not art.has(bg_name):  # 背景を読めない時は床の帯だけ
+		view.draw_rect(Rect2(-40, FLOOR_Y, 1360, 200), Kit.C_BG_FLOOR)
 	view.draw_line(Vector2(-40, FLOOR_Y), Vector2(1320, FLOOR_Y), Kit.C_FLOOR_LINE, 2.0)
+	_lit = []
 	if world == null or snap.is_empty():
 		return
 	var now := Time.get_ticks_msec()
@@ -358,6 +406,54 @@ func _draw_view() -> void:
 			_draw_enemy(e, now, int(e["id"]) in lit)
 	for s: Dictionary in fx.live_sparks(now):
 		_draw_spark(s)
+
+
+## シートの動き anim のコマ i を、足元 at・向き f(−1 は左右を返す)・色 col で ci に描く(足元の点で立たせる。scale は 0.5)。
+static func draw_sheet(ci: CanvasItem, sh: Dictionary, anim: String, i: int, at: Vector2, f: int, col: Color) -> void:
+	var frames: SpriteFrames = sh["frames"]
+	if not frames.has_animation(anim):
+		return
+	var k := clampi(i, 0, frames.get_frame_count(anim) - 1)
+	var s: float = sh["scale"]
+	var pivot: Vector2 = sh["pivots"][anim][k]
+	ci.draw_set_transform(at, 0.0, Vector2(s * f, s))
+	ci.draw_texture(frames.get_frame_texture(anim, k), -pivot, col)
+	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## 区域の背景(FR-22): 奥の層はそのまま。手前の層は拍の頭で BG_SWAY_PX 沈んで戻り(揺れの設定を掛ける。0 なら動かない)、
+## 白い光が入なら拍の頭で一番明るく、次の拍までに少し暗くなる(切なら明るさは変えない)。
+func _draw_back() -> void:
+	var bg: Dictionary = art.get(bg_name, {})
+	if bg.is_empty():
+		return
+	var k := bg_pulse()
+	draw_sheet(back, bg, "far", 0, Vector2(0, FLOOR_Y), 1, Color.WHITE)
+	var col := Color.WHITE.darkened(B.BG_GLOW * (1.0 - k)) if flash_on else Color.WHITE
+	draw_sheet(back, bg, "mid", 0, Vector2(0, FLOOR_Y + bg_sway()), 1, col)
+
+
+## 拍の頭で 1、次の拍までに 0 へ(背景の揺れと明るさ。snapshot の拍の位置だけで決める)。
+func bg_pulse() -> float:
+	if snap.is_empty():
+		return 0.0
+	var k := 1.0 - float(snap["beat"]["phase"])
+	return k * k * k
+
+
+## 背景の手前の層の沈み(px)。揺れの設定 0 なら必ず 0。
+func bg_sway() -> float:
+	return B.BG_SWAY_PX * shake_scale * bg_pulse()
+
+
+## 白く光る 1 コマ(共通 §4): 光った敵の絵を白く塗って重ねる。光を切っていれば fx が光る敵を返さないので何も描かない。
+func _draw_flash() -> void:
+	for l: Array in _lit:
+		draw_sheet(flash, l[0], l[1], l[2], l[3], l[4], Color(1, 1, 1, 0.85))
+
+
+func _beat_pos() -> float:
+	return float(snap["beat"]["index"]) + float(snap["beat"]["phase"])
 
 
 ## 足元の拍の輪(FR-7): 拍の瞬間に一番大きく明るく、次の拍までに縮む。snapshot の拍の位置だけで描く(音量に関わらない。D-10)。フィーバー中は色が変わる。
@@ -373,14 +469,15 @@ func _draw_ring() -> void:
 	view.draw_polyline(pts, c, 2.0 + 4.0 * k * k, true)
 
 
-## 消え具合(倒れた敵)。{a, squash}。消え切ったら空。
+## 倒れた敵の消え具合。{a(透明さ), t(倒れてからの進み 0〜1。倒れていなければ −1)}。倒れる絵を流してから消える。消え切ったら空。
 func _fade(e: Dictionary, now: int) -> Dictionary:
 	if e["state"] != "down":
-		return {"a": 1.0, "squash": 1.0}
+		return {"a": 1.0, "t": -1.0}
 	var t := fx.down_t(int(e["id"]), now)
 	if t < 0.0 or t >= 1.0:
 		return {}
-	return {"a": 1.0 - t, "squash": 1.0 - 0.5 * t}
+	var a := 1.0 if t < B.DOWN_ANIM_PART else 1.0 - (t - B.DOWN_ANIM_PART) / (1.0 - B.DOWN_ANIM_PART)
+	return {"a": a, "t": t}
 
 
 ## 数え 3・2・1(FR-8・D-5)。拍ごと(縮んだ数えは半拍ごと)に変わる。
@@ -392,70 +489,37 @@ func _draw_count(e: Dictionary, at: Vector2) -> void:
 	view.draw_string(Kit.font(), at + Vector2(-26, 13), str(e["count"]), HORIZONTAL_ALIGNMENT_CENTER, 52, 36, Kit.C_COUNT)
 
 
-## 形だけの敵(絵は Phase 5)。種類ごとに色と持ち物を変える。頭の上に数え(FR-8)。
+## 絵を描き、白く光らせるなら _lit に積む。
+func _draw_art(sh: Dictionary, pk: Array, at: Vector2, f: int, col: Color, lit: bool) -> void:
+	var i := EnemyArt.frame_of(sh, pk[0], pk[1])
+	draw_sheet(view, sh, pk[0], i, at, f, col)
+	if lit:
+		_lit.append([sh, pk[0], i, at, f])
+
+
+## 敵(Blender の絵): 状態ごとの動き(待機・歩く・予兆・殴る・突進・叩く・崩れた構え・吹き飛ぶ・倒れる)。予兆の間は赤く寄せ、頭の上に数え(FR-8)。
+## 殴る拍には「!」、突進には後ろに筋(床を払う。跳んで越える)。
 func _draw_enemy(e: Dictionary, now: int, lit: bool) -> void:
 	var fd := _fade(e, now)
 	if fd.is_empty():
 		return
 	var a: float = fd["a"]
-	var squash: float = fd["squash"]
-	var x: float = e["pos"][0]
 	var f: int = e["facing"]
-	var base := Vector2(x, FLOOR_Y)
-	var kind: String = e["kind"]
-	var punching: bool = (e["state"] == "attack" or e["state"] == "rush") and e["count"] == null
-	if kind == "dummy":
-		view.draw_rect(Rect2(base + Vector2(-34, -10), Vector2(68, 10)), Color(Kit.C_WOOD_DARK, a))
-		view.draw_rect(Rect2(base + Vector2(-8, -ENEMY_H * squash), Vector2(16, ENEMY_H * squash)), Color(Kit.C_WOOD_DARK, a))
-		view.draw_rect(Rect2(base + Vector2(-26, -ENEMY_H * 0.78 * squash), Vector2(52, ENEMY_H * 0.45 * squash)), Color(Kit.C_WOOD, a))
-		view.draw_circle(base + Vector2(0, -ENEMY_H * 0.9 * squash), 20.0, Color(Kit.C_WOOD, a))
-		view.draw_line(base + Vector2(-44, -ENEMY_H * 0.66 * squash), base + Vector2(44, -ENEMY_H * 0.66 * squash), Color(Kit.C_WOOD_DARK, a), 8.0)
-	else:
-		var r := 38.0 if kind == "twin" else 46.0
-		var body: Color = {"puncher": Kit.C_PUNCHER, "rusher": Kit.C_RUSHER, "guard": Kit.C_GUARD, "drummer": Kit.C_DRUMMER}.get(kind, Kit.C_PUNCHER)
-		if kind == "twin":
-			body = Kit.C_TWIN[0 if e["lead"] else 1]
-		var c := base + Vector2(0, -ENEMY_H * 0.45 * squash)
-		if kind == "rusher" and e["state"] == "rush":  # 突進の筋(床を払う。跳んで越える)
-			for i in 3:
-				view.draw_line(c + Vector2(-f * (r + 20 + 26 * i), -20 + 20 * i), c + Vector2(-f * (r + 90 + 26 * i), -20 + 20 * i), Color(Kit.C_TEXT, 0.6 * a), 4.0)
-		view.draw_circle(c, r + 3.0, Color(Kit.C_LINE, a))
-		view.draw_circle(c, r, Color(body, a))
-		var eye := c + Vector2(f * r * 0.4, -r * 0.25)
-		view.draw_circle(eye, r * 0.18, Color(Kit.C_EYE_WHITE, a))
-		view.draw_circle(eye + Vector2(f * 3, 0), r * 0.09, Color(Kit.C_LINE, a))
-		view.draw_line(base + Vector2(-18, 0), base + Vector2(-14, -ENEMY_H * 0.12), Color(Kit.C_LINE, a), 6.0)
-		view.draw_line(base + Vector2(18, 0), base + Vector2(14, -ENEMY_H * 0.12), Color(Kit.C_LINE, a), 6.0)
-		match kind:
-			"rusher":  # 角
-				var tip := c + Vector2(f * (r + 34), -r * 0.35)
-				view.draw_colored_polygon(PackedVector2Array([c + Vector2(f * r * 0.7, -r * 0.7), tip, c + Vector2(f * r * 0.9, -r * 0.1)]),
-					Color(Kit.C_RUSHER_HORN, a))
-			"guard":  # 盾(構えている間は前、崩れたら下に)
-				var at := c + (Vector2(f * (r + 10), -r * 0.6) if e["guard"] else Vector2(f * (r - 6), r * 0.35))
-				var size := Vector2(18, 92) if e["guard"] else Vector2(70, 16)
-				view.draw_rect(Rect2(at - Vector2(size.x * 0.5, 0) - Vector2(2, 2), size + Vector2(4, 4)), Color(Kit.C_LINE, a))
-				view.draw_rect(Rect2(at - Vector2(size.x * 0.5, 0), size), Color(Kit.C_SHIELD, a))
-			"drummer":  # 太鼓と撥(拍で振り下ろす)
-				var drum := c + Vector2(f * (r + 34), r * 0.25)
-				view.draw_rect(Rect2(drum - Vector2(28, 24), Vector2(56, 48)), Color(Kit.C_LINE, a))
-				view.draw_rect(Rect2(drum - Vector2(25, 21), Vector2(50, 42)), Color(Kit.C_DRUM, a))
-				var lift := 0.0 if e["state"] != "drum" else float(snap["beat"]["phase"])
-				var hand := c + Vector2(f * r * 0.6, -r * 0.1)
-				view.draw_line(hand, drum + Vector2(0, -24 - 40 * lift), Color(Kit.C_LINE, a), 6.0)
-		if kind != "drummer" and kind != "guard":  # 拳
-			var fist := c + Vector2(f * (r + (52.0 if punching else 14.0)), r * 0.2)
-			view.draw_circle(fist, 17.0, Color(Kit.C_LINE, a))
-			view.draw_circle(fist, 14.0, Color(Kit.C_PUNCHER_FIST, a))
-		if punching:
-			view.draw_string(Kit.font(), c + Vector2(-12, -r - 24), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Kit.C_ATTACK)
-	if lit:  # 白く光る 1 コマ(光を切ったら fx が空を返す)
-		view.draw_circle(base + Vector2(0, -ENEMY_H * 0.5), 56.0, Color(1, 1, 1, 0.85))
+	var base := Vector2(float(e["pos"][0]), FLOOR_Y)
+	if e["kind"] == "rusher" and e["state"] == "rush":
+		var c := base + Vector2(0, -ENEMY_H * 0.45)
+		for i in 3:
+			view.draw_line(c + Vector2(-f * (66 + 26 * i), -20 + 20 * i), c + Vector2(-f * (136 + 26 * i), -20 + 20 * i), Color(Kit.C_TEXT, 0.6 * a), 4.0)
+	var sh: Dictionary = art.get(EnemyArt.thing_of(e), {})
+	if not sh.is_empty():
+		_draw_art(sh, EnemyArt.pick(e, _beat_pos(), fd["t"], fx.hurt_t(int(e["id"]), now)), base, f, EnemyArt.tell_tint(e, a), lit)
+	if (e["state"] == "attack" or e["state"] == "rush") and e["count"] == null:
+		view.draw_string(Kit.font(), base + Vector2(-12, -ENEMY_H - 30), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Kit.C_ATTACK)
 	_draw_count(e, base + Vector2(0, -ENEMY_H - 46))
 
 
-## ボス(形だけ。絵は Phase 5): 大きな丸い体に大きな拳 2 つ。色はボスごと(石拳・鉄盾・大太鼓・拍王は冠)。拳の型は前へ突き出し、地鳴らしは両拳を床に落として床に波、
-## 構えの型は前に盾、突進は後ろに筋、太鼓の型は横の太鼓を拍で叩く。
+## ボス(Blender の絵): 型ごとの予兆(拳を振り上げる・両拳を頭の上へ・身を低く)と殴り。地鳴らしは床に波、突進は後ろに筋を重ねる。
+## 構えの型は前に盾、太鼓の型は前に大太鼓(props の絵)を置く。
 func _draw_boss(e: Dictionary, now: int, lit: bool) -> void:
 	var fd := _fade(e, now)
 	if fd.is_empty():
@@ -463,10 +527,8 @@ func _draw_boss(e: Dictionary, now: int, lit: bool) -> void:
 	var a: float = fd["a"]
 	var f: int = e["facing"]
 	var base := Vector2(float(e["pos"][0]), FLOOR_Y)
-	var c := base + Vector2(0, -BOSS_R * 1.1 * float(fd["squash"]))
+	var c := base + Vector2(0, -BOSS_R * 1.1)
 	var st: String = e["state"]
-	var cols: Array = Kit.C_BOSSES[e["kind"]]
-	var swinging: bool = (st == "attack" or st == "slam") and e["count"] == null
 	var ph := float(snap["beat"]["phase"])
 	if st == "slam" and e["count"] == null:  # 床を払う波(床ぜんぶ)
 		for i in 3:
@@ -475,43 +537,19 @@ func _draw_boss(e: Dictionary, now: int, lit: bool) -> void:
 				view.draw_arc(base + Vector2(s * dx, 0), 30.0, PI, TAU, 12, Color(Kit.C_ATTACK, (1.0 - ph) * a), 5.0)
 	if st == "rush":  # 突進の筋(床を払う。跳んで越える)
 		for i in 3:
-			view.draw_line(c + Vector2(-f * (BOSS_R + 20 + 30 * i), -30 + 30 * i), c + Vector2(-f * (BOSS_R + 120 + 30 * i), -30 + 30 * i),
+			view.draw_line(c + Vector2(-f * (BOSS_R + 40 + 30 * i), -30 + 30 * i), c + Vector2(-f * (BOSS_R + 140 + 30 * i), -30 + 30 * i),
 				Color(Kit.C_TEXT, 0.6 * a), 6.0)
-	if st == "drum":  # 太鼓の型: 横に大きな太鼓、拍で撥を振り下ろす
-		var drum := base + Vector2(f * (BOSS_R + 60), -60)
-		view.draw_rect(Rect2(drum - Vector2(48, 44), Vector2(96, 88)), Color(Kit.C_LINE, a))
-		view.draw_rect(Rect2(drum - Vector2(44, 40), Vector2(88, 80)), Color(Kit.C_DRUM, a))
-		view.draw_line(c + Vector2(f * BOSS_R * 0.6, 0), drum + Vector2(0, -44 - 60 * ph), Color(Kit.C_LINE, a), 8.0)
-	view.draw_circle(c, BOSS_R + 4.0, Color(Kit.C_LINE, a))
-	view.draw_circle(c, BOSS_R, Color(cols[0], a))
-	view.draw_rect(Rect2(c + Vector2(-BOSS_R * 0.6, BOSS_R * 0.75), Vector2(BOSS_R * 0.4, BOSS_R * 0.4)), Color(Kit.C_LINE, a))
-	view.draw_rect(Rect2(c + Vector2(BOSS_R * 0.2, BOSS_R * 0.75), Vector2(BOSS_R * 0.4, BOSS_R * 0.4)), Color(Kit.C_LINE, a))
-	var eye := c + Vector2(f * BOSS_R * 0.45, -BOSS_R * 0.3)
-	view.draw_rect(Rect2(eye - Vector2(14, 5), Vector2(28, 10)), Color(Kit.C_COUNT, a))
-	for side in [-1, 1]:  # 拳(奥と手前)
-		var rest := c + Vector2(f * BOSS_R * 0.7 + side * 18.0, BOSS_R * 0.35)
-		var fist := rest
-		if swinging and st == "attack" and side == 1:
-			fist = c + Vector2(f * (BOSS_R + B.BOSS_FIST_REACH * 0.6), BOSS_R * 0.1)
-		elif swinging and st == "slam":
-			fist = base + Vector2(f * BOSS_R * 0.6 + side * 34.0, -26.0)
-		elif e["attack"] == "slam" and e["count"] != null:  # 地鳴らしの数えの間は拳を振り上げる
-			fist = c + Vector2(side * 50.0, -BOSS_R * 1.1)
-		view.draw_circle(fist, 34.0, Color(Kit.C_LINE, a))
-		view.draw_circle(fist, 30.0, Color(cols[1], a))
-	if e["guard"]:  # 構えの型: 前に大きな盾(崩れたら消える)
-		var at := c + Vector2(f * (BOSS_R + 24), -BOSS_R * 0.8)
-		view.draw_rect(Rect2(at - Vector2(16, 2), Vector2(32, BOSS_R * 1.9 + 4)), Color(Kit.C_LINE, a))
-		view.draw_rect(Rect2(at - Vector2(13, 0), Vector2(26, BOSS_R * 1.9)), Color(Kit.C_SHIELD, a))
-	if e["kind"] == "boss_4":  # 拍王の冠
-		var top_c := c + Vector2(0, -BOSS_R)
-		view.draw_colored_polygon(PackedVector2Array([top_c + Vector2(-40, 6), top_c + Vector2(-30, -30), top_c + Vector2(-12, -6),
-			top_c + Vector2(0, -38), top_c + Vector2(12, -6), top_c + Vector2(30, -30), top_c + Vector2(40, 6)]), Color(cols[1], a))
+	var props: Dictionary = art.get("props", {})
+	if st == "drum" and not props.is_empty():
+		draw_sheet(view, props, "drum", 0, base + Vector2(f * B.BOSS_DRUM_DX, 0), f, Color(1, 1, 1, a))
+	var sh: Dictionary = art.get(e["kind"], {})
+	if not sh.is_empty():
+		_draw_art(sh, EnemyArt.pick(e, _beat_pos(), fd["t"], fx.hurt_t(int(e["id"]), now)), base, f, EnemyArt.tell_tint(e, a), lit)
+	if e["guard"] and not props.is_empty():  # 構えの型: 前に大きな盾(崩れたら消える)
+		draw_sheet(view, props, "shield", 0, base + Vector2(f * B.BOSS_SHIELD_DX, 0), f, Color(1, 1, 1, a))
 	if now - _stagger_at < B.JUDGE_TEXT_MS:
-		view.draw_string(Kit.font(), c + Vector2(-80, -BOSS_R - 70), S.STAGGER, HORIZONTAL_ALIGNMENT_CENTER, 160, 30, Kit.C_COUNT)
-	if lit:
-		view.draw_circle(c, BOSS_R * 0.9, Color(1, 1, 1, 0.85))
-	_draw_count(e, c + Vector2(0, -BOSS_R - 40))
+		view.draw_string(Kit.font(), base + Vector2(-80, -BOSS_COUNT_Y - 40), S.STAGGER, HORIZONTAL_ALIGNMENT_CENTER, 160, 30, Kit.C_COUNT)
+	_draw_count(e, base + Vector2(0, -BOSS_COUNT_Y))
 
 
 ## 当たりの印(FR-5): ぴったり = 金の星、良 = 青緑の輪、外れ = 灰色の小さな煙。強い殴りは大きく。構えに止められたら盾の色の弧。

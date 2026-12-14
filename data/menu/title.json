@@ -1,0 +1,4 @@
+{ "version": 1, "id": "title", "bpm": 112, "bars": 32, "offset_ms": 0,
+  "music": { "base": "title.wav" },
+  "song": { "seed": 5001, "root": 50, "mode": "mixolydian", "prog_a": [1, 7, 4, 1], "prog_b": [4, 5, 7, 1],
+    "bass": "pulse", "chords": "pad", "lead": "bell", "arp": "chime", "drums": "four" } }

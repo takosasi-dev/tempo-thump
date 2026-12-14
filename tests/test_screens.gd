@@ -246,6 +246,97 @@ func test_ac8_music_volume_zero_keeps_clock() -> bool:
 	return true
 
 
+## 決定 2(Phase 5): タイトルとメニューの曲。メニューの画面の間を移っても頭から鳴り直さず、面に入ると止まり(区域の曲)、結果で頭から。
+## タイミング合わせ(自分の曲を鳴らす)の間は止めた所で待つ。曲の母線で鳴らす(曲の音量 0 で消える)。
+func test_menu_music_runs_across_menus() -> bool:
+	var m := _main()
+	var mm: AudioStreamPlayer = m.menu_music
+	ok(mm.stream is AudioStreamWAV and mm.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, "曲を読み、繰り返す設定")
+	eq(mm.bus, &"Music", "曲の母線")
+	ok(mm.playing and m.menu_started == 1, "タイトルで鳴る")
+	m.screen.first.pressed.emit()
+	ok(m.screen is AreaSelect and mm.playing and m.menu_started == 1, "区域選択へ移っても頭から鳴り直さない")
+	m.show_title()
+	m.open_settings()
+	m.open_keys()
+	ok(mm.playing and m.menu_started == 1, "タイトル → 設定 → キーの割り当てでも鳴り続ける")
+	m.pop()
+	m.open_calib()
+	ok(not mm.playing and mm.stream_paused, "タイミング合わせの間は止めて待つ")
+	m.pop()
+	ok(mm.playing and not mm.stream_paused and m.menu_started == 1, "設定へ戻ると続きから")
+	m.start_stage("1-1")
+	ok(not mm.playing, "面に入ると止まる")
+	m.open_pause("")
+	m.top().chose.emit("settings", null)
+	ok(not mm.playing, "一時停止から設定に入っても鳴らさない(面の曲も止めたまま)")
+	m.start_stage("1-1")
+	_finish_with_bot(m)
+	ok(m.screen is Result and mm.playing and m.menu_started == 2, "結果の画面で頭から")
+	m.save.set_setting("music", 0.0)
+	m.apply_settings()
+	ok(AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")), "曲の音量 0 でメニューの曲も消える")
+	_done(m)
+	return true
+
+
+## メニューの曲は終わりの手前から鳴らすと、止まらずに頭へ戻る(取り込みは QOA。窓なしの音の出口でも再生の位置は進む)。
+func test_menu_music_wraps_around() -> bool:
+	var m := _main()
+	var mm: AudioStreamPlayer = m.menu_music
+	var len: float = mm.stream.get_length()
+	mm.play(len - 0.3)
+	var t0 := mm.get_playback_position()
+	OS.delay_msec(700)
+	var t1 := mm.get_playback_position()
+	ok(mm.playing, "終わりを過ぎても鳴っている")
+	ok(t0 > len - 1.0 and t1 < 1.0, "頭の近くへ戻った(%.2f → %.2f 秒、1 周 %.2f 秒)" % [t0, t1, len])
+	_done(m)
+	return true
+
+
+## 決定 1(Phase 5): 前の版の形の save.json(settings に曲の音量が無い)で起動しても退避せず、曲の音量は既定で埋まり、ほかの値は残る。
+func test_old_save_without_music_fills_default() -> bool:
+	if FileAccess.file_exists(PATH):
+		DirAccess.remove_absolute(PATH)
+	var f := FileAccess.open(PATH, FileAccess.WRITE)
+	f.store_string('{"version": 1, "areas_open": 2, "offset_ms": 15, "stages": {}, "settings": {"sfx": 0.3, "shake": "half", "flash": false}, "keymap": {}}')
+	f.close()
+	var m: Node2D = Main.new()
+	m.save_path = PATH
+	(Engine.get_main_loop() as SceneTree).root.add_child(m)
+	ok(not m.save.broken, "退避しない")
+	eq(m.save.settings(), {"music": B.DEFAULT_MUSIC, "sfx": 0.3, "shake": "half", "flash": false}, "曲の音量は既定・ほかは残る")
+	eq([m.save.areas_open(), m.save.offset()], [2, 15], "前の記録とずれは残る")
+	var i := AudioServer.get_bus_index("Music")
+	ok(not AudioServer.is_bus_mute(i) and absf(AudioServer.get_bus_volume_db(i) - linear_to_db(B.DEFAULT_MUSIC)) < 0.01, "曲の母線は既定の音量")
+	_done(m)
+	return true
+
+
+## 設定の画面(曲と効果音の 2 行・揺れ・光・ずれ)が 1280×720 に収まり、行の並びが下の注意書きとボタンに重ならない。
+func test_settings_fit_on_screen() -> bool:
+	var m := _main()
+	m.open_settings()
+	var s: Node = m.top()
+	var grid: GridContainer = null
+	var box: VBoxContainer = null
+	for c: Node in s.get_children():
+		if c is GridContainer:
+			grid = c
+		elif c is VBoxContainer:
+			box = c
+	ok(grid != null and box != null, "行の並びとボタンの箱がある")
+	if grid != null and box != null:
+		var grid_end := grid.position.y + grid.get_combined_minimum_size().y
+		var box_end := box.position.y + box.get_combined_minimum_size().y
+		ok(grid_end <= Settings.NOTE_Y, "行の並びは注意書きより上(%.0f px)" % grid_end)
+		ok(grid.position.x + grid.get_combined_minimum_size().x <= 1280.0, "行の並びは横に収まる")
+		ok(box.position.y >= Settings.NOTE_Y + 30.0 and box_end <= 720.0, "ボタンは注意書きの下で画面に収まる(%.0f px)" % box_end)
+	_done(m)
+	return true
+
+
 func test_calib_approve_sets_offset() -> bool:
 	var m := _main()
 	m.open_settings()

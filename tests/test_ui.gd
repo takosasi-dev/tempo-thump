@@ -1,5 +1,5 @@
 # 画面の側のテスト: 入力の割り当て(§9.1、キーボードとゲームパッド)・演出(揺れ 0 でカメラが動かない・光を切ったら重ねない)・
-# 同じ音を同じフレームに重ねない(共通 §4)・画面のスクリプトを読める。演出には bot が 1-1 を通した時の events を流す。
+# 同じ音を同じフレームに重ねない(共通 §4)・効果音が割れない・高さの揺らし(Phase 5)・画面のスクリプトを読める。演出には bot が 1-1 を通した時の events を流す。
 extends "res://tests/suite.gd"
 
 const B := preload("res://core/balance.gd")
@@ -7,6 +7,7 @@ const Chart := preload("res://core/chart.gd")
 const Bot := preload("res://core/bot.gd")
 const Fx := preload("res://ui/fx.gd")
 const Sfx := preload("res://audio/sfx.gd")
+const TM := preload("res://tests/test_music.gd")  # WAV を読む read_wav
 const Main := preload("res://ui/main.gd")
 
 
@@ -90,6 +91,47 @@ func test_sfx_same_sound_not_doubled_in_frame() -> bool:
 	eq(s.played, 2, "鳴らした数")
 	for n: String in Sfx.NAMES:
 		ok(ResourceLoader.exists(s.dir + n + ".wav"), "%s.wav がある" % n)
+	s.free()
+	return true
+
+
+## Phase 5: 効果音の波形の最大は割れない(−1 dBFS 未満)・音の頭は 1 ms 以内に立ち上がる(拍に合わせて鳴らす音が遅れない)。
+func test_sfx_peaks_do_not_clip() -> bool:
+	var limit := roundi(32767.0 * pow(10.0, -1.0 / 20.0))
+	for n: String in Sfx.NAMES:
+		var w := TM.read_wav("res://assets/sfx/%s.wav" % n)
+		ok(not w.is_empty(), "%s.wav を 16 bit の WAV として読める" % n)
+		if w.is_empty():
+			continue
+		var peak := 0
+		var first := -1  # 最大の 1 割を超える最初のサンプル
+		var data: PackedByteArray = w["data"]
+		for i in w["samples"]:
+			peak = maxi(peak, absi(data.decode_s16(2 * i)))
+		for i in w["samples"]:
+			if absi(data.decode_s16(2 * i)) > peak / 10:
+				first = i
+				break
+		ok(peak > 0 and peak < limit, "%s の最大 %d は −1 dBFS(%d)未満" % [n, peak, limit])
+		ok(first >= 0 and first * 1000.0 / w["rate"] <= 1.0 if n in ["hit_good", "hit_perfect", "hit_miss", "heavy", "swing", "count"] else true,
+			"%s の頭が 1 ms 以内(%d サンプル目)" % [n, first])
+	return true
+
+
+## Phase 5: 繰り返す音は高さを決まった並びで揺らし、高さを渡せばその高さ。ほかの音は 1。
+func test_sfx_pitch_variation() -> bool:
+	var s := Sfx.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(s)
+	var got: Array = []
+	for i in B.SFX_PITCH_VARY.size():
+		got.append(s.pitch_for("hit_good"))
+	got.sort()
+	var want: Array = B.SFX_PITCH_VARY.duplicate()
+	want.sort()
+	eq(got, want, "一巡で全部の高さを使う")
+	eq(s.pitch_for("boss_phase"), 1.0, "揺らさない音は 1")
+	s.play("count", 1.26)
+	ok(s._voices.any(func(v: AudioStreamPlayer) -> bool: return is_equal_approx(v.pitch_scale, 1.26)), "渡した高さで鳴らす")
 	s.free()
 	return true
 

@@ -1,0 +1,41 @@
+{
+ "version": 1,
+ "name": "props",
+ "scale": 0.5,
+ "animations": {
+  "shield": {
+   "fps": 24.0,
+   "loop": false,
+   "frames": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 166,
+     "h": 339,
+     "pivot": [
+      83,
+      349
+     ],
+     "marks": []
+    }
+   ]
+  },
+  "drum": {
+   "fps": 24.0,
+   "loop": false,
+   "frames": [
+    {
+     "x": 172,
+     "y": 0,
+     "w": 176,
+     "h": 280,
+     "pivot": [
+      88,
+      274
+     ],
+     "marks": []
+    }
+   ]
+  }
+ }
+}

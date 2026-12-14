@@ -19,6 +19,7 @@ const Pause := preload("res://ui/pause.gd")
 const Settings := preload("res://ui/settings.gd")
 const CalibView := preload("res://ui/calib_view.gd")
 const StageView := preload("res://ui/stage_view.gd")
+const EnemyArt := preload("res://ui/enemy_art.gd")
 
 var main: Node2D
 var _records := {}  # 面の id → bot の記録(区域の鎖で作り、core の試験でも使う)
@@ -89,6 +90,7 @@ func run() -> void:
 func _unlock_chain() -> bool:
 	var bad: Array = []
 	var played := 0
+	var art_seen := 0  # 読めた絵のシートの数(面ごとの合計)
 	for a in range(1, B.AREAS + 1):
 		for id: String in Chart.area_ids(a):
 			main.start_stage(id)
@@ -96,6 +98,11 @@ func _unlock_chain() -> bool:
 			if view == null or view.stage_id != id:
 				bad.append("%s を始められない" % id)
 				continue
+			var want: Array = EnemyArt.things_in(view.stage) + [view.bg_name]  # 絵(Phase 5): 書き出した exe の中のシートを読めた
+			var missing: Array = want.filter(func(t: String) -> bool: return not view.art.has(t))
+			if not missing.is_empty():
+				bad.append("%s の絵を読めない: %s" % [id, missing])
+			art_seen += view.art.size()
 			if id.ends_with("-1") or id.ends_with("-b"):
 				var moved := await _wait(func() -> bool: return view.max_ms > B.SMOKE_SONG_MS, 6.0)
 				if not moved:
@@ -119,9 +126,19 @@ func _unlock_chain() -> bool:
 	var tabs_ok: bool = main.screen is AreaSelect and main.screen.area_buttons.all(func(b: Button) -> bool: return not b.disabled)
 	var stages_ok: bool = main.screen is AreaSelect and main.screen.stage_buttons.size() == B.STAGES_PER_AREA + 1 \
 		and main.screen.stage_buttons.all(func(b: Button) -> bool: return not b.disabled)
-	print("SMOKE unlock played=%d areas_open=%d recorded=%d area4_tabs=%s area4_stages=%s bad=%s" % [played, open_areas, recorded, tabs_ok, stages_ok, bad])
+	print("SMOKE unlock played=%d areas_open=%d recorded=%d art_sheets=%d area4_tabs=%s area4_stages=%s bad=%s" % [played, open_areas, recorded, art_seen, tabs_ok, stages_ok, bad])
 	main.show_title()
 	return bad.is_empty() and played == B.AREAS * (B.STAGES_PER_AREA + 1) and open_areas == B.AREAS and tabs_ok and stages_ok
+
+
+## メニューの曲が鳴っていれば、0.5 秒後の再生の位置(秒)。鳴っていなければ 0。
+func _menu_music_moves() -> float:
+	if not main.menu_music.playing:
+		return 0.0
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - start < 500:
+		await get_tree().process_frame
+	return main.menu_music.get_playback_position()
 
 
 ## 画面を通す。通らなかった所の名前を印字して偽。
@@ -139,11 +156,15 @@ func _screens() -> bool:
 		bad.append("font")
 	# タイトル → 区域選択(1-1 が選ばれている)
 	var title_focus := _focus_text()
+	var menu_pos := await _menu_music_moves()  # タイトルとメニューの曲(決定 2): 鳴っていて、位置が進む
 	await _pad(JOY_BUTTON_A)
 	var area_ok := await _wait(func() -> bool: return main.screen is AreaSelect, 5.0)
 	var area_focus := _focus_text()
-	print("SMOKE title focus=%s area=%s area_focus=%s" % [title_focus, area_ok, area_focus])
-	if not (title_focus == S.START and area_ok and area_focus.begins_with("1-1")):
+	var menu_now: float = main.menu_music.get_playback_position()
+	var menu_kept: bool = main.menu_music.playing and main.menu_started == 1 and menu_now >= menu_pos  # 頭から鳴り直せば位置は戻る(窓なしの出口は位置が飛び飛びに進む)
+	print("SMOKE title focus=%s area=%s area_focus=%s menu_music_pos=%.2f→%.2f playing=%s started=%d kept=%s" % [title_focus, area_ok, area_focus,
+		menu_pos, menu_now, main.menu_music.playing, main.menu_started, menu_kept])
+	if not (title_focus == S.START and area_ok and area_focus.begins_with("1-1") and menu_pos > 0.0 and menu_kept):
 		bad.append("title_area")
 	# 1-1 を bot の記録で遊ぶ → 結果 → 保存
 	main.bot_play = true

@@ -5,6 +5,7 @@ extends "res://tests/suite.gd"
 
 const Beat := preload("res://core/beat.gd")
 const Chart := preload("res://core/chart.gd")
+const Main := preload("res://ui/main.gd")
 
 const ONSET_MS := 20.0  # 立ち上がりを見る前後の窓(キックの低い音(50 Hz 前後)の 1 周期。短いと、伸ばしたベースとのうなりを立ち上がりと見る)
 const SEARCH_MS := 25.0  # 拍の頭のこの前後で、一番強い立ち上がりを探す
@@ -89,28 +90,42 @@ static func song_ids() -> Array:
 
 
 func test_songs_follow_the_beat_table() -> bool:
-	var ids := song_ids()
 	# 区域 2〜4 の面に曲の台本があることは test_stage の AC-10 が見る
-	for id: String in ids:
-		var st: Dictionary = Chart.load_stage(id)["stage"]
-		var dir := Chart.path_of(id).get_base_dir()
-		var bpm := float(st["bpm"])
-		var beats := int(st["bars"]) * 4
-		var base := read_wav(dir.path_join(st["music"]["base"]))
-		var fever := read_wav(dir.path_join(st["music"]["fever"]))
-		ok(not base.is_empty() and not fever.is_empty(), "%s の 2 層を 16 bit モノラルの WAV として読める" % id)
-		if base.is_empty() or fever.is_empty():
-			continue
-		var want_ms := beats * Beat.period_ms(bpm)
-		ok(absf(base["samples"] * 1000.0 / base["rate"] - want_ms) <= 1.0, "%s の長さ(bars × 4 拍と 1 ms 以内)" % id)
-		eq(fever["samples"], base["samples"], "%s の 2 層のサンプル数" % id)
-		eq(misaligned(base, bpm, st["offset_ms"], beats, 0, 1), [0, beats, []], "%s: base の全部の拍の頭に打音" % id)
-		eq(misaligned(fever, bpm, st["offset_ms"], beats, 1, 2), [0, beats / 2, []], "%s: fever の 2・4 拍の頭に打音" % id)
-		# 1/4 拍ずらした表は大半が外れる(全部でないのは、低いベースとキックの音が近い所で、うなりの山を立ち上がりと見るため。2-2 で 2 割弱)
-		var shifted := misaligned(base, bpm, float(st["offset_ms"]) + Beat.period_ms(bpm) / 4.0, beats, 0, 4)
-		ok(shifted[0] >= shifted[1] * 0.7, "%s: 拍の表を 1/4 拍ずらすと外れる(%d / %d)" % [id, shifted[0], shifted[1]])
-		var drift := misaligned(base, bpm * 1.002, st["offset_ms"], beats, 0, 4)  # 速さが 0.2% 違うと曲の後ろほどずれる
-		ok(drift[0] >= drift[1] * 0.75, "%s: 速さが 0.2%% 違う表は外れる(%d / %d)" % [id, drift[0], drift[1]])
-		for w: Dictionary in [base, fever]:
-			ok(absf(_at(w, 0)) <= EDGE and absf(_at(w, w["samples"] - 1)) <= EDGE, "%s: 曲の頭と尻が 0 近く" % id)
+	for id: String in song_ids():
+		_check_song(id, Chart.load_stage(id)["stage"], Chart.path_of(id).get_base_dir())
 	return true
+
+
+## タイトルとメニューの曲(決定 2): 面の曲と同じ決まり(拍の表と打音・長さ・頭と尻)。base の 1 層だけで、繰り返して鳴らす(継ぎ目 = 尻 → 頭が 0 近く)。
+func test_title_song_follows_the_beat_table() -> bool:
+	var path: String = Main.MENU_SONG
+	var st: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	ok(st is Dictionary and st.has("song") and not st["music"].has("fever"), "タイトルの曲の台本(1 層)")
+	if st is Dictionary:
+		_check_song("title", st, path.get_base_dir())
+	return true
+
+
+## 1 曲ぶんの決まり。music に fever があれば 2 層とも見る。
+func _check_song(id: String, st: Dictionary, dir: String) -> void:
+	var bpm := float(st["bpm"])
+	var beats := int(st["bars"]) * 4
+	var base := read_wav(dir.path_join(st["music"]["base"]))
+	var two: bool = st["music"].has("fever")
+	var fever := read_wav(dir.path_join(st["music"]["fever"])) if two else {}
+	ok(not base.is_empty() and (not two or not fever.is_empty()), "%s の層を 16 bit モノラルの WAV として読める" % id)
+	if base.is_empty() or (two and fever.is_empty()):
+		return
+	var want_ms := beats * Beat.period_ms(bpm)
+	ok(absf(base["samples"] * 1000.0 / base["rate"] - want_ms) <= 1.0, "%s の長さ(bars × 4 拍と 1 ms 以内)" % id)
+	eq(misaligned(base, bpm, st["offset_ms"], beats, 0, 1), [0, beats, []], "%s: base の全部の拍の頭に打音" % id)
+	if two:
+		eq(fever["samples"], base["samples"], "%s の 2 層のサンプル数" % id)
+		eq(misaligned(fever, bpm, st["offset_ms"], beats, 1, 2), [0, beats / 2, []], "%s: fever の 2・4 拍の頭に打音" % id)
+	# 1/4 拍ずらした表は大半が外れる(全部でないのは、低いベースとキックの音が近い所で、うなりの山を立ち上がりと見るため。2-2 で 2 割弱)
+	var shifted := misaligned(base, bpm, float(st["offset_ms"]) + Beat.period_ms(bpm) / 4.0, beats, 0, 4)
+	ok(shifted[0] >= shifted[1] * 0.7, "%s: 拍の表を 1/4 拍ずらすと外れる(%d / %d)" % [id, shifted[0], shifted[1]])
+	var drift := misaligned(base, bpm * 1.002, st["offset_ms"], beats, 0, 4)  # 速さが 0.2% 違うと曲の後ろほどずれる
+	ok(drift[0] >= drift[1] * 0.75, "%s: 速さが 0.2%% 違う表は外れる(%d / %d)" % [id, drift[0], drift[1]])
+	for w: Dictionary in ([base, fever] if two else [base]):
+		ok(absf(_at(w, 0)) <= EDGE and absf(_at(w, w["samples"] - 1)) <= EDGE, "%s: 曲の頭と尻が 0 近く" % id)

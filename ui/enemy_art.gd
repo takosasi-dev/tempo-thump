@@ -1,0 +1,78 @@
+# 敵とボスの絵の選び方(Phase 5): snapshot の敵 1 体から、描くシートの物・動き・進み(0〜1)を決める。当たりと状態は core が決め、ここは見た目だけ。
+# 繰り返す動き(待機・歩く・予兆・叩く・突進)は曲の拍の位置で進め(D-8)、殴る・地鳴らしは殴る拍の頭から 1 拍、倒れる・吹き飛ぶは画面の時計で。
+# 予兆(数えの間)は形の違う動き(tell・tell_fist など)にし、色も数えが進むほど赤く寄せる(tell_tint)。
+extends RefCounted
+
+const B := preload("res://core/balance.gd")
+const EnemyKinds := preload("res://core/enemy_kinds.gd")
+
+const BOSS_TELL := {"fist": "tell_fist", "slam": "tell_slam", "rush": "tell_rush"}  # 殴りの形 → ボスの予兆の動き
+const BOSS_ACT := {"attack": "fist", "slam": "slam", "rush": "rush", "drum": "drum", "walk": "walk"}
+
+
+## 敵 e の絵の物(assets/sprites の名前)。双子は 1 体目と 2 体目で色が違う。
+static func thing_of(e: Dictionary) -> String:
+	if e["kind"] == "twin":
+		return "twin_a" if e["lead"] else "twin_b"
+	return e["kind"]
+
+
+## 面に出る敵の絵の物の並び(ボスが居れば持ち物の props も)。
+static func things_in(stage: Dictionary) -> Array:
+	var out: Array = []
+	for w: Dictionary in stage.get("waves", []):
+		for en: Dictionary in w["enemies"]:
+			var names: Array = ["twin_a", "twin_b"] if en["kind"] == "twin" else [en["kind"]]
+			if EnemyKinds.is_boss(en["kind"]):
+				names.append("props")
+			for n: String in names:
+				if not n in out:
+					out.append(n)
+	return out
+
+
+## [動き, 進み 0〜1)。beat_pos = 曲の拍の位置(拍の数)。down_t = 倒れてからの進み(倒れていなければ負)。hurt_t = 殴られてからの進み(無ければ負)。
+static func pick(e: Dictionary, beat_pos: float, down_t: float, hurt_t: float) -> Array:
+	var st: String = e["state"]
+	var ph := fposmod(beat_pos, 1.0)
+	var two := fposmod(beat_pos, 2.0) / 2.0
+	if st == "down":
+		return ["down", clampf(down_t / B.DOWN_ANIM_PART, 0.0, 0.999) if down_t >= 0.0 else 0.999]
+	if EnemyKinds.is_boss(e["kind"]):
+		if st == "count":
+			return [BOSS_TELL.get(e["attack"], "tell_fist"), ph]
+		var act: String = BOSS_ACT.get(st, "idle")
+		return [act, two if act == "walk" else ph] if act != "idle" else ["idle", two]
+	if st == "knock":
+		return ["knock", clampf(hurt_t, 0.0, 0.999) if hurt_t >= 0.0 else 0.999]
+	match e["kind"]:
+		"dummy":
+			return ["hurt", hurt_t] if hurt_t >= 0.0 else ["idle", 0.0]
+		"guard":
+			return ["idle", two] if e["guard"] else ["broken", two]
+		"drummer":
+			return ["drum", ph] if st == "drum" else ["idle", two]
+	match st:
+		"count":
+			return ["tell", ph]
+		"attack":
+			return ["attack", ph]
+		"rush":
+			return ["rush", ph]
+		"walk":
+			return ["walk", two]
+	return ["idle", two]
+
+
+## 予兆の色: 数えが進むほど赤く寄せる(数え 3・2・1。数えていなければ白 = そのまま)。a は透明さ。
+static func tell_tint(e: Dictionary, a: float) -> Color:
+	if e["state"] != "count":
+		return Color(1, 1, 1, a)
+	var k: float = B.TELL_TINT.get(e["count"], B.TELL_TINT[3])
+	return Color(1.0, 1.0 - 0.4 * k, 1.0 - 0.5 * k, a)
+
+
+## 動きの進み t のコマ(0〜コマの数 − 1)。
+static func frame_of(sheet: Dictionary, anim: String, t: float) -> int:
+	var n: int = sheet["frames"].get_frame_count(anim)
+	return clampi(floori(t * n), 0, n - 1)

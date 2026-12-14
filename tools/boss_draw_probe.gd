@@ -1,6 +1,7 @@
-# ボスの形だけの絵(ui/stage_view.gd の _draw_boss・_draw_boss_hud)を窓なしで通す: ボス面 1-b〜4-b を bot で進め、ボスの状態・構え・殴りの形の
-# 組み合わせが初めて出た snapshot を面の画面に入れて描かせる(拳・構え・崩れ・突進・太鼓・地鳴らし・速い拳・拍王の冠)。曲の頭の数秒しか流さない smoke では届かない所。
-# 実行: python tools/gd.py run res://tools/boss_draw_probe.gd   描いた回数と組み合わせを印字し、SCRIPT ERROR が無く全部の型を描けば BOSS_DRAW_OK。
+# 敵とボスの絵(ui/stage_view.gd の _draw_enemy・_draw_boss・背景・白く光る層)を窓なしで通す: 面 1-1(木の人形)・check(敵 6 種)・ボス面 1-b〜4-b を
+# bot で進め、{種類・状態・構え・殴りの形・数え・双子の何体目・ボスの型} の組み合わせが初めて出た snapshot を面の画面に入れて描かせる。倒れた・吹き飛んだ敵も描くよう
+# 倒れた時刻と殴られた時刻を入れ、白く光る層も通す。曲の頭の数秒しか流さない smoke では届かない所。
+# 実行: python tools/gd.py run res://tools/boss_draw_probe.gd   描いた回数と組み合わせを印字し、SCRIPT ERROR が無く全部の型と状態を描けば BOSS_DRAW_OK。
 extends SceneTree
 
 const B := preload("res://core/balance.gd")
@@ -10,14 +11,22 @@ const Sprites := preload("res://ui/sprites.gd")
 const World := preload("res://core/world.gd")
 const Bot := preload("res://core/bot.gd")
 const EnemyKinds := preload("res://core/enemy_kinds.gd")
+const EnemyArt := preload("res://ui/enemy_art.gd")
+
+const STAGES := ["1-1", "check", "1-b", "2-b", "3-b", "4-b"]
 
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 
-## 面 st を bot で通し、ボスの {状態・構え・殴りの形・型} の組み合わせが初めて出た snapshot の列。
-static func boss_snaps(st: Dictionary) -> Array:
+static func key_of(snap: Dictionary, e: Dictionary) -> String:
+	var phase: String = snap["boss_phase"] if EnemyKinds.is_boss(e["kind"]) else ""
+	return "%s/%s/%s/%s/%s/%s/%s" % [e["kind"], phase, e["state"], e["guard"], e["attack"], e["count"] != null, e["lead"]]
+
+
+## 面 st を bot で通し、敵の組み合わせ(key_of)が初めて出た snapshot の列と、出た組み合わせ。
+static func combo_snaps(st: Dictionary) -> Array:
 	var w := World.new(st, 1)
 	var bot := Bot.new(st)
 	var seen := {}
@@ -29,14 +38,16 @@ static func boss_snaps(st: Dictionary) -> Array:
 		w.advance_to(ms)
 		w.events()
 		snap = w.snapshot()
+		var fresh := false
 		for e: Dictionary in snap["enemies"]:
-			if EnemyKinds.is_boss(e["kind"]):
-				var key := "%s/%s/%s/%s/%s" % [snap["boss_phase"], e["state"], e["guard"], e["attack"], e["count"] != null]
-				if not seen.has(key):
-					seen[key] = true
-					out.append(snap)
+			var k := key_of(snap, e)
+			if not seen.has(k):
+				seen[k] = true
+				fresh = true
+		if fresh:
+			out.append(snap)
 		ms += 17
-	return out
+	return [out, seen.keys()]
 
 
 func _run() -> void:
@@ -44,8 +55,8 @@ func _run() -> void:
 	Main.ensure_buses()
 	var ok := true
 	var phases_drawn := {}
-	for a in range(1, B.AREAS + 1):
-		var id := "%d-b" % a
+	var anims_drawn := {}
+	for id: String in STAGES:
 		var v: Node2D = StageView.new()
 		v.stage_id = id
 		v.stage = StageView.load_checked(id)["stage"]
@@ -54,20 +65,34 @@ func _run() -> void:
 		await process_frame
 		v.music.player.stop()
 		v.process_mode = Node.PROCESS_MODE_DISABLED  # 曲の位置で snapshot を上書きさせない(描くのは止まらない)
-		var snaps := boss_snaps(v.stage)
+		var got := combo_snaps(v.stage)
+		var snaps: Array = got[0]
 		var before: int = v.draws
 		for s: Dictionary in snaps:
+			var now := Time.get_ticks_msec()
+			for e: Dictionary in s["enemies"]:
+				var eid := int(e["id"])
+				v.fx.downs[eid] = now - 200  # 倒れる絵の途中
+				v.fx.hits[eid] = now - 100
+				v.fx.flashes[eid] = now  # 白く光る層も通す
+				anims_drawn["%s/%s" % [EnemyArt.thing_of(e), EnemyArt.pick(e, 0.25, 0.3, 0.3)[0]]] = true
 			v.snap = s
+			v.back.queue_redraw()
 			v.view.queue_redraw()
+			v.flash.queue_redraw()
 			v.top.queue_redraw()
 			await process_frame
-			phases_drawn[s["boss_phase"]] = true
+			if not str(s["boss_phase"]).is_empty():
+				phases_drawn[s["boss_phase"]] = true
 		var drawn: int = v.draws - before
-		print("BOSS_DRAW %s combos=%d drawn=%d" % [id, snaps.size(), drawn])
-		ok = ok and drawn >= snaps.size() and snaps.size() >= B.BOSS_PHASES["boss_%d" % a].size()
+		print("DRAW %s combos=%d snaps=%d drawn=%d art=%s" % [id, got[1].size(), snaps.size(), drawn, v.art.keys()])
+		ok = ok and drawn >= snaps.size() and v.art.has(v.bg_name)
+		if id.ends_with("-b"):
+			ok = ok and v.art.has("boss_%s" % id.get_slice("-", 0)) and v.art.has("props")
 		v.queue_free()
 		await process_frame
-	print("BOSS_DRAW phases=%s" % [phases_drawn.keys()])
+	print("DRAW phases=%s" % [phases_drawn.keys()])
+	print("DRAW anims=%s" % [anims_drawn.keys()])
 	ok = ok and B.BOSS_FORMS.all(func(p: String) -> bool: return phases_drawn.has(p))
 	if ok:
 		print("BOSS_DRAW_OK")

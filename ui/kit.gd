@@ -12,38 +12,85 @@ const PALETTE := {
 	"shoe": "#F4F1EA",
 	"line": "#1A1420",
 	"eye": "#1A1420",
+	"foe_skin": "#C98E6A",
+	"foe_pants": "#2E2A3A",
+	"foe_shoe": "#4A4458",
+	"foe_eye": "#FFF1C8",
+	"hot": "#FF3B1F",
+	"wood": "#B07A45",
+	"wood_dark": "#7A5230",
+	"puncher": "#8E5BD0",
+	"puncher_fist": "#F0A040",
+	"rusher": "#D9503A",
+	"horn": "#F4F1EA",
+	"guard": "#4F7FBF",
+	"shield": "#C9D3E0",
+	"drummer": "#3FA66B",
+	"drum": "#C8813E",
+	"drum_skin": "#EFE3C4",
+	"twin_a": "#E07AB8",
+	"twin_b": "#B06AE0",
+	"stone": "#8A8F98",
+	"stone_dark": "#5E636C",
+	"iron": "#7C6A5A",
+	"rust": "#B5643A",
+	"rivet": "#D9D2C5",
+	"oni": "#C8503C",
+	"oni_dark": "#6E2A22",
+	"oni_horn": "#F0E6C8",
+	"king": "#5B3F8F",
+	"gold": "#E0B440",
+	"cape": "#8E2A4A",
+	"boss_eye": "#F2E14C",
+	"bg1_sky": "#1E1B33",
+	"bg1_bldg": "#2B2843",
+	"bg1_bldg2": "#363150",
+	"bg1_win": "#7D6C45",
+	"bg1_neon": "#6E3E66",
+	"bg1_ground": "#25212E",
+	"bg1_lamp": "#B9A472",
+	"bg1_pole": "#3B3650",
+	"bg2_sky": "#47354F",
+	"bg2_sky_low": "#7E5648",
+	"bg2_sea": "#233D47",
+	"bg2_ship": "#2A2836",
+	"bg2_crane": "#5F4639",
+	"bg2_crate": "#5E5040",
+	"bg2_ground": "#372F28",
+	"bg2_rope": "#8A7C60",
+	"bg3_sky": "#16152A",
+	"bg3_tree": "#1E2C29",
+	"bg3_shrine": "#532E2C",
+	"bg3_roof": "#2A2532",
+	"bg3_ground": "#2D2929",
+	"bg3_lantern": "#B85A3A",
+	"bg3_glow": "#D9A65E",
+	"bg3_string": "#3A3040",
+	"bg4_sky": "#283040",
+	"bg4_cloud": "#394254",
+	"bg4_city": "#1B1F2E",
+	"bg4_light": "#6F7E94",
+	"bg4_tank": "#463D36",
+	"bg4_metal": "#535A69",
+	"bg4_ground": "#2B2D35",
 }
 
 
-# 画面だけの色(絵の色の表 PALETTE とは別。形だけの敵・当たりの印・字)
+# 画面だけの色(絵の色の表 PALETTE とは別。当たりの印・字・数え)
 const C_BG_FLOOR := Color(0.16, 0.14, 0.2)
 const C_FLOOR_LINE := Color(1, 1, 1, 0.25)
 const C_LINE := Color("#1A1420")
 const C_TEXT := Color(0.96, 0.95, 0.92)
 const C_DIM := Color(0.6, 0.58, 0.66)
-const C_WOOD := Color("#B07A45")
-const C_WOOD_DARK := Color("#7A5230")
-const C_PUNCHER := Color("#8E5BD0")
-const C_PUNCHER_FIST := Color("#F0A040")
-const C_EYE_WHITE := Color(0.97, 0.97, 0.95)
 const C_COUNT := Color("#F2E14C")
 const C_ATTACK := Color("#FF5040")
 const C_TIMING := {"perfect": Color("#FFD23C"), "good": Color("#5CE0D0"), "miss": Color("#9A96A6")}
-const C_RUSHER := Color("#D9503A")
-const C_RUSHER_HORN := Color("#F4F1EA")
-const C_GUARD := Color("#4F7FBF")
 const C_SHIELD := Color("#C9D3E0")
-const C_DRUMMER := Color("#3FA66B")
-const C_DRUM := Color("#C8813E")
-const C_TWIN := [Color("#E07AB8"), Color("#B06AE0")]  # 1 体目・2 体目
 const C_FEVER := Color("#FF6FD8")
 const C_HP := Color("#E8443A")
-const C_HURT := Color(1.0, 0.45, 0.45)
+const C_HURT := Color(1.0, 0.7, 0.7)  # 被弾の絵に少し掛ける赤
 const C_BG := Color(0.105, 0.094, 0.125)
 const C_WARN := Color("#F2E14C")
-# ボスの体と拳(形だけ。絵は Phase 5): 石拳の石・鉄盾の鉄錆・大太鼓の朱・拍王の紫と金
-const C_BOSSES := {"boss_1": [Color("#8A8F98"), Color("#5E636C")], "boss_2": [Color("#7C6A5A"), Color("#B5643A")],
-	"boss_3": [Color("#C8503C"), Color("#6E2A22")], "boss_4": [Color("#5B3F8F"), Color("#E0B440")]}
 const C_LOCK := Color(0.45, 0.43, 0.5)
 
 

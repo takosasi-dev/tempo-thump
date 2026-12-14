@@ -1,5 +1,5 @@
-"""仮の効果音 8 つを合成して assets/sfx/<名前>.wav に書く。標準ライブラリだけ・乱数は種を固定(何度回しても同じバイト列)。
-16bit PCM・モノラル・44100 Hz。Phase 5 で作り込む(仕様書 §12)。
+"""効果音 19 を合成して assets/sfx/<名前>.wav に書く。標準ライブラリだけ・乱数は種を固定(何度回しても同じバイト列)。
+16bit PCM・モノラル・44100 Hz。Phase 5 で events のうち音の無かった物(盾・崩し・見切り・跳ぶ・数え・切れた・フィーバー・ボスの型・面の終わり)を足した。
 写し元: knock-chain の tools/gen_sfx.py(コミット acc40f8。その元は parry-duel の df8197f)。合成の部品を写し、音はこのゲームの物にした。
     python tools/gen_sfx.py
 """
@@ -196,10 +196,113 @@ def down():
     return lowpass(out, 5000)
 
 
-# (名前, 作り方, 最大振幅 dBFS)
+# ---------- Phase 5 で足した音(events のうち音の無かった物) ----------
+
+def block():
+    # 盾に止められた「カン」: 短い金属(高い部分音を 3 つ、すぐ消える)+ 軽いノイズ
+    out = silence(0.16)
+    for f, g, dk in ((1320, 0.6, 26), (2140, 0.4, 34), (3390, 0.25, 44)):
+        tone(out, 0, 0.16, f, f * 0.99, gain=g, decay=dk)
+    mix(out, burst(51, 0.01, 4200, 3000, 1.0, 400), gain=0.5)
+    return lowpass(out, 8000)
+
+
+def clang():
+    # 構えを崩した・ボスの殴りを消した「ガキン」: 低い胴 + 長めの金属 + 響き
+    out = silence(0.4)
+    mix(out, thump(0.2, 180, 80, 16, 2.4), gain=0.8)
+    for f, g, dk in ((620, 0.5, 9), (1012, 0.4, 11), (1574, 0.3, 14), (2470, 0.18, 18)):
+        tone(out, 0, 0.4, f, f * 0.985, gain=g, decay=dk)
+    mix(out, burst(53, 0.03, 3000, 1500, 0.9, 120), gain=0.6)
+    lowpass(out, 7000)
+    return reverb(out, 0.2, size=0.62, damp=0.4, wet=0.16)
+
+
+def counter():
+    # 見切り避けの「キラン」: 上がる 2 音の鈴
+    out = silence(0.36)
+    for at, f in ((0.0, 1568), (0.07, 2349)):
+        tone(out, at, 0.28, f, f, gain=0.6, decay=12)
+        tone(out, at, 0.2, f * 2.01, f * 2.01, gain=0.2, decay=18)
+    return reverb(out, 0.15, size=0.55, damp=0.5, wet=0.15)
+
+
+def jump():
+    # 跳ぶ「ヒュッ」: 下から上へ動くノイズと、上がる短い音
+    out = silence(0.14)
+    mix(out, burst(61, 0.14, 900, 3200, 1.6, 16), gain=0.6)
+    tone(out, 0, 0.1, 300, 520, gain=0.35, decay=18, bend=0.6)
+    return lowpass(out, 6000)
+
+
+def count():
+    # 敵の数え 3・2・1 の「コッ」: 小さな木の音(高さは画面が数えごとに変える)
+    out = silence(0.07)
+    tone(out, 0, 0.07, 1050, 1000, gain=0.8, decay=60)
+    tone(out, 0, 0.05, 1580, 1560, gain=0.35, decay=80)
+    return lowpass(out, 6000)
+
+
+def streak_break():
+    # 乗り続けた数が切れた「ボフ」: こもった低い音(外れを知らせるが邪魔しない)
+    out = silence(0.16)
+    mix(out, thump(0.14, 140, 90, 22, 1.4), gain=0.7)
+    mix(out, burst(71, 0.08, 500, 300, 1.2, 40, mode=0), gain=0.5)
+    return lowpass(out, 1500)
+
+
+def fever_start():
+    # フィーバーが始まる「キュイーン」: 上がる分散和音(主音・3 度・5 度・オクターブ)ときらめき
+    out = silence(0.6)
+    for k, f in enumerate((523, 659, 784, 1047, 1319)):
+        tone(out, k * 0.06, 0.4, f, f, gain=0.5, decay=7)
+        tone(out, k * 0.06, 0.3, f * 2, f * 2, gain=0.15, decay=12)
+    mix(out, burst(81, 0.5, 4000, 9000, 1.4, 6, mode=2), gain=0.15)
+    return reverb(out, 0.25, size=0.7, damp=0.45, wet=0.2)
+
+
+def fever_end():
+    # フィーバーが終わる: 下がる 3 音(静かに)
+    out = silence(0.42)
+    for k, f in enumerate((1047, 784, 523)):
+        tone(out, k * 0.08, 0.26, f, f * 0.98, gain=0.5, decay=11)
+    return lowpass(out, 6000)
+
+
+def boss_phase():
+    # ボスの型が替わる「ゴーン」: 低い銅鑼(ずれた部分音でうなる)+ 響き
+    out = silence(0.9)
+    for f, g, dk in ((98, 0.9, 3.2), (147.5, 0.5, 4.0), (233, 0.35, 5.5), (311, 0.22, 7.0), (466, 0.12, 9.0)):
+        tone(out, 0, 0.9, f, f * 0.985, gain=g, decay=dk)
+    mix(out, burst(91, 0.05, 900, 400, 1.0, 50), gain=0.4)
+    lowpass(out, 3000)
+    return reverb(out, 0.4, size=0.75, damp=0.4, wet=0.22)
+
+
+def clear():
+    # 面を終えた「ジャーン」: 長三和音を順に重ねる
+    out = silence(1.0)
+    for k, f in enumerate((523, 659, 784, 1047)):
+        tone(out, k * 0.09, 1.0 - k * 0.09, f, f, gain=0.45, decay=3.5, attack=0.004)
+        tone(out, k * 0.09, 0.6, f * 2, f * 2, gain=0.1, decay=6)
+    return reverb(out, 0.4, size=0.7, damp=0.45, wet=0.2)
+
+
+def fail():
+    # 倒れた(体力 0): 下がる短三和音
+    out = silence(0.9)
+    for k, f in enumerate((440, 349, 294, 220)):
+        tone(out, k * 0.14, 0.5, f, f * 0.97, gain=0.5, decay=5)
+    return lowpass(out, 3500)
+
+
+# (名前, 作り方, 最大振幅 dBFS)。名前は audio/sfx.gd の NAMES と同じ
 SOUNDS = [
     ("hit_good", hit_good, -4), ("hit_perfect", hit_perfect, -2), ("hit_miss", hit_miss, -12), ("heavy", heavy, -2),
     ("dodge", dodge, -10), ("swing", swing, -8), ("hurt", hurt, -5), ("down", down, -10),
+    ("block", block, -8), ("clang", clang, -4), ("counter", counter, -8), ("jump", jump, -14), ("count", count, -16),
+    ("streak_break", streak_break, -12), ("fever_start", fever_start, -6), ("fever_end", fever_end, -12),
+    ("boss_phase", boss_phase, -5), ("clear", clear, -6), ("fail", fail, -8),
 ]
 
 

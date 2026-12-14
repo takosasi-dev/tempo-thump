@@ -4,6 +4,7 @@
 
     python tools/gen_beat.py --bpm 120 --bars 32 --out data/stages/test/      試しの曲
     python tools/gen_beat.py --stage data/stages/2-1/2-1.json [...]           本番の曲(json の bpm・bars・song・music を読み、同じフォルダに書く)
+    python tools/gen_beat.py --stage data/menu/title.json                     タイトルとメニューの曲(music に base だけ。1 層で繰り返して鳴らす)
 
 試しの曲 base: 毎拍のキック(小節の頭は高い木の音を重ねる)+ 2・4 拍のスネア。fever: 8 分の裏のハイハット + 2・4 拍のクラップ。
 2・4 拍は両方の層に音があるので、層がずれると打音が二重に聞こえる(耳で確かめる時の目印)。
@@ -399,7 +400,8 @@ def write_stage(path):
     bpm, bars = float(doc["bpm"]), int(doc["bars"])
     base, fever, total = build_song(bpm, bars, doc["song"])
     write(path.parent / doc["music"]["base"], base, -4.0)
-    write(path.parent / doc["music"]["fever"], fever, -8.0)
+    if "fever" in doc["music"]:  # タイトルとメニューの曲(data/menu/title.json)は base の 1 層だけ
+        write(path.parent / doc["music"]["fever"], fever, -8.0)
     print(f"{doc['id']}: {total} サンプル = {total * 1000 / RATE:.3f} ms(求めた長さ {bars * 4 * 60000 / bpm:.3f} ms)、{bpm} BPM {bars} 小節")
 
 

@@ -12,5 +12,5 @@
 
 ## 効果音と試しの曲
 
-- ファイル: `assets/sfx/*.wav`・`data/stages/*/*.wav`
+- ファイル: `assets/sfx/*.wav`・`data/stages/*/*.wav`・`data/menu/*.wav`
 - 出どころ: `tools/gen_sfx.py`・`tools/gen_beat.py` で合成した自作の音。第三者の素材は使っていない。ライセンスはリポジトリと同じ MIT。

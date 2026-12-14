@@ -1,0 +1,41 @@
+{
+ "version": 1,
+ "name": "bg_1",
+ "scale": 0.5,
+ "animations": {
+  "far": {
+   "fps": 24.0,
+   "loop": false,
+   "frames": [
+    {
+     "x": 0,
+     "y": 0,
+     "w": 2560,
+     "h": 1440,
+     "pivot": [
+      0,
+      1120
+     ],
+     "marks": []
+    }
+   ]
+  },
+  "mid": {
+   "fps": 24.0,
+   "loop": false,
+   "frames": [
+    {
+     "x": 0,
+     "y": 1446,
+     "w": 2560,
+     "h": 952,
+     "pivot": [
+      0,
+      948
+     ],
+     "marks": []
+    }
+   ]
+  }
+ }
+}

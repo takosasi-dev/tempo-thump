@@ -1,6 +1,7 @@
 # 画面の切り替え(§2): タイトル → 区域選択 → 面 → 結果、面の上の一時停止、設定(タイミング合わせ・キーの割り当て)。
 # 土台の画面(screen)の上に重ねる画面(stack)を積む。積むと下の画面は止めて隠す(一時停止の下の面は見せる)。保存を持ち、設定をすぐ効かせる
 # (音量・揺れ・白い光・判定のずれ・キー)。窓から離れた・パッドが抜けた時は面を自動で止める(FR-17)。--smoke は ui/smoke.gd、--stage=<id> はその面から始める。
+# メニューの画面(タイトル・区域選択・結果・設定・キー)ではタイトルの曲を繰り返して鳴らし、画面を移っても頭から鳴り直さない(決定 2)。
 extends Node2D
 
 const B := preload("res://core/balance.gd")
@@ -20,6 +21,7 @@ const CalibView := preload("res://ui/calib_view.gd")
 const KeysView := preload("res://ui/keys_view.gd")
 const Smoke := preload("res://ui/smoke.gd")
 
+const MENU_SONG := "res://data/menu/title.json"  # タイトルとメニューの曲(tools/gen_beat.py --stage が作る 1 層)
 const SMOKE_SAVE := "user://smoke_save.json"  # --smoke は手元の保存に触らない(毎回消して決まった状態から)
 const BUSES := ["Music", "SFX"]  # 曲と効果音の音量の母線(audio/music.gd・audio/sfx.gd が使う)
 # キーボードとゲームパッドの初期の割り当て(§9.1)。[キー, ボタン, 軸, 軸の向き]
@@ -42,6 +44,8 @@ var stage_view: Node2D = null  # 今の面(土台が面の時だけ)
 var stage_id := ""
 var bot_play := false  # 真なら、次に始める面は bot の記録の入力を流す(--smoke)
 var no_audio := false  # 曲の位置が進まなかった(タイトルに出す)
+var menu_music := AudioStreamPlayer.new()  # タイトルとメニューの曲。画面ではなく main の子(積んだ画面を止めても止まらない)
+var menu_started := 0  # メニューの曲を頭から鳴らし始めた回数(テストと smoke が読む)
 
 
 static func register_inputs() -> void:
@@ -87,6 +91,7 @@ static func area_of(id: String) -> int:
 
 func _ready() -> void:
 	ensure_buses()
+	setup_menu_music()
 	sheet = Sprites.load_sheet("brawler")
 	var args := Array(OS.get_cmdline_user_args()) + Array(OS.get_cmdline_args())
 	var smoke := "--smoke" in args
@@ -107,6 +112,40 @@ func _ready() -> void:
 		add_child(s)
 
 
+## メニューの曲を読み、頭から尻までを繰り返す設定にする(取り込みの設定に頼らない)。読めなければ鳴らさずに続ける。
+func setup_menu_music() -> void:
+	menu_music.bus = "Music"  # 曲の音量の母線(設定の「曲の音量」が効く)
+	add_child(menu_music)
+	var doc: Variant = JSON.parse_string(FileAccess.get_file_as_string(MENU_SONG))
+	if not (doc is Dictionary and doc.get("music") is Dictionary):
+		return
+	var path := MENU_SONG.get_base_dir().path_join(str(doc["music"].get("base", "")))
+	var s := load(path) as AudioStreamWAV if ResourceLoader.exists(path) else null
+	if s == null:
+		return
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD  # 曲は小節の数ぴったりの長さ。頭と尻は 0 近くなので継ぎ目で切れない
+	s.loop_begin = 0
+	s.loop_end = roundi(s.get_length() * s.mix_rate)
+	menu_music.stream = s
+
+
+## メニューの曲の入り切り。面の間は止め(面に入ったら区域の曲)、タイミング合わせ(自分の曲を鳴らす)の間は止めた所で待たせる。
+## メニューの画面の間を移っても鳴り続け、頭から鳴り直さない。面から戻った時だけ頭から。
+func _sync_menu_music() -> void:
+	if menu_music.stream == null:
+		return
+	if stage_view != null:
+		menu_music.stream_paused = false
+		menu_music.stop()
+	elif top() is CalibView:
+		menu_music.stream_paused = true
+	elif menu_music.stream_paused:
+		menu_music.stream_paused = false
+	elif not menu_music.playing:
+		menu_music.play()
+		menu_started += 1
+
+
 # ---------- 土台の画面 ----------
 
 func _set_screen(n: Node) -> Node:
@@ -117,6 +156,7 @@ func _set_screen(n: Node) -> Node:
 	screen = n
 	stage_view = n if n is StageView else null
 	add_child(n)
+	_sync_menu_music()
 	return n
 
 
@@ -216,6 +256,7 @@ func push(n: Node, hide_below: bool = true) -> Node:
 		below.visible = false
 	stack.append(n)
 	add_child(n)
+	_sync_menu_music()
 	return n
 
 
@@ -225,6 +266,7 @@ func pop() -> void:
 	var below := top()
 	below.process_mode = Node.PROCESS_MODE_INHERIT
 	below.visible = true
+	_sync_menu_music()
 	if below.has_method("focus_first"):
 		below.focus_first()
 

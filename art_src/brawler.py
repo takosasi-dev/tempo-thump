@@ -1,4 +1,4 @@
-# 殴る人の形・骨・動き(待機 2 拍・弱い殴り 1 拍・歩く 2 拍・強い殴り 2 拍・避ける 1 拍)。render.py が build(kit) を呼ぶ。右(+X)を向く。左向きは flip_h。
+# 殴る人の形・骨・動き(待機 2 拍・弱い殴り 1 拍・歩く 2 拍・強い殴り 2 拍・避ける 1 拍・跳ぶ 1 拍・被弾 1 拍)。render.py が build(kit) を呼ぶ。右(+X)を向く。左向きは flip_h。
 # 動きは 1 拍 = 24 コマで作る(仕様書 §9.9)。弱い殴りは拍の頭(最初のコマ)、強い殴りは溜めの 1 拍の後(2 拍目の頭)で当たる形にし、印 hit を付ける。
 # 写し元: knock-chain の art_src/player.py(コミット 242bcba)の骨と部品の組み方。形・色・動きはこのゲームの物。
 from palette import PALETTE as P
@@ -98,6 +98,13 @@ def build(kit):
     rig.pose(267, tuck, offset=(0, 0.18))
     rig.pose(276, tuck, offset=(0, 0.18))
     rig.pose(285, reach, offset=(0, 0.02))
+    # 被弾(301〜324 = 1 拍。Phase 5): 殴られて後ろへのけぞり、腕が流れる → 膝を曲げて踏みとどまり、構えへ戻る(画面は被弾の無敵の長さで流す)
+    reel = {**GUARD, "spine": -30, "head": 26, "arm_n": -20, "fore_n": 60, "arm_f": 10, "fore_f": 70,
+            "thigh_n": 30, "shin_n": -46, "thigh_f": -18, "shin_f": -30}
+    rig.pose(301, {**reel, "spine": -38, "head": 32}, offset=(-0.1, -0.06))
+    rig.pose(309, reel, offset=(-0.12, -0.1))
+    rig.pose(317, {**GUARD, "spine": 2, "head": 4, "thigh_n": 30, "shin_n": -42}, offset=(-0.05, -0.07))
+    rig.pose(325, GUARD, offset=(0, -0.035))
 
     return {
         "size_px": (320, 320),
@@ -110,5 +117,6 @@ def build(kit):
             "heavy": {"start": 161, "end": 208, "loop": False, "beats": 2, "marks": {"hit": 185}},
             "dodge": {"start": 221, "end": 244, "loop": False, "beats": 1},
             "jump": {"start": 261, "end": 284, "loop": False, "beats": 1},
+            "hurt": {"start": 301, "end": 324, "loop": False, "beats": 1},
         },
     }

@@ -40,6 +40,9 @@ const METHODS := {
 	"Range": ["set_value_no_signal"],
 	"Font": ["has_char"],
 	"DirAccess#files": ["copy_absolute", "remove_absolute"],
+	# Phase 5: 敵・ボス・背景の絵を足元の点で描く・白く光る 1 コマ(白く塗る材質)
+	"CanvasItem#sheet": ["draw_set_transform", "draw_texture"],
+	"SpriteFrames#tex": ["get_frame_texture"],
 	"Node": ["get_viewport", "queue_free"],
 }
 const PROPS := {
@@ -61,6 +64,11 @@ const PROPS := {
 	"InputEventJoypadButton": ["button_index"],
 	"InputEventJoypadMotion": ["axis", "axis_value"],
 	"CanvasItem": ["modulate"],
+	# Phase 5: タイトルとメニューの曲を繰り返す(読んだ後に付ける)
+	"AudioStreamWAV": ["loop_mode", "loop_begin", "loop_end", "mix_rate"],
+	"ShaderMaterial": ["shader"],
+	"Shader": ["code"],
+	"CanvasItem#material": ["material"],
 }
 const SIGNALS := {
 	"AnimatedSprite2D": ["frame_changed", "animation_finished"],
@@ -102,6 +110,10 @@ func _initialize() -> void:
 	# Phase 4: 曲の WAV を読むテスト(PackedByteArray.decode_s16。組み込みの型なので呼んで確かめる)
 	if PackedByteArray([0x00, 0x80]).decode_s16(0) != -32768:
 		print("MISSING PackedByteArray.decode_s16")
+		missing += 1
+	# Phase 5: Color.darkened(背景の手前の層の明るさ)
+	if not Color.WHITE.darkened(0.5).is_equal_approx(Color(0.5, 0.5, 0.5)):
+		print("MISSING Color.darkened")
 		missing += 1
 	if ThemeDB.fallback_font == null:
 		print("MISSING ThemeDB.fallback_font")

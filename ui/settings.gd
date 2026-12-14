@@ -10,6 +10,8 @@ const Kit := preload("res://ui/kit.gd")
 signal chose(what: String, arg: Variant)
 signal changed
 
+const NOTE_Y := 420.0  # 判定のずれの注意書きの高さ(行の並びはこれより上、ボタンは下)
+
 var save: RefCounted  # save/save_store.gd
 var music: HSlider
 var sfx: HSlider
@@ -45,7 +47,7 @@ func _ready() -> void:
 	grid.add_child(flash)
 	grid.add_child(Control.new())
 	offset = _slider(grid, "offset", S.SET_OFFSET, B.OFFSET_MIN_MS, B.OFFSET_MAX_MS, B.OFFSET_STEP_MS, save.offset())
-	Kit.label(self, S.SET_OFFSET_NOTE, Vector2(0, 420), 18, Kit.C_DIM)
+	Kit.label(self, S.SET_OFFSET_NOTE, Vector2(0, NOTE_Y), 18, Kit.C_DIM)
 	var box := Kit.menu(self, Vector2(440, 470), 400)
 	Kit.button(box, S.SET_CALIB, func() -> void: chose.emit("calib", null))
 	Kit.button(box, S.SET_KEYS, func() -> void: chose.emit("keys", null))

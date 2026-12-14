@@ -119,8 +119,18 @@ const NO_AUDIO_MS := 2000  # 曲が鳴っているのに曲の位置がこの長
 const SONG_END_SLACK_MS := 1000  # 曲が止まった時、面の長さのこの手前まで来ていれば曲の終わりと見る(それより前なら出力が無い)
 const BOSS_TEXT_MS := 1200  # ボスの型が替わった時の大きな字
 const RESULT_INPUT_DELAY_MS := 700  # 結果の画面は、出てからこの間は決定を受けない(面の最後の押しが漏れない)
+# 敵・ボス・背景の絵(Phase 5。仕様書に無い。見た目だけ)
+const DOWN_ANIM_PART := 0.6  # 倒れた敵は消える長さ(DOWN_FADE_MS)のはじめのこの割合で倒れる絵を流し、残りで消える
+const ENEMY_HURT_MS := 300  # 殴られた敵の揺れ(木の人形)・吹き飛ぶ絵を流す長さ
+const TELL_TINT := {3: 0.35, 2: 0.6, 1: 0.85}  # 予兆の間、絵を赤く寄せる強さ(数え 3・2・1)
+const BOSS_SHIELD_DX := 105.0  # 構えの型の盾をボスの足元から前へ置く距離(px)
+const BOSS_DRUM_DX := 130.0  # 太鼓の型の大太鼓をボスの足元から前へ置く距離(px)
+const BG_SWAY_PX := 3.0  # 背景の手前の層が拍の頭で沈む長さ(px。揺れの設定を掛ける。0 なら動かない)
+const BG_GLOW := 0.12  # 背景の手前の層が拍の頭で明るくなる強さ(白い光の設定が切なら光らない)
 const SFX_VOLUME_DB := -6.0
 const SFX_VOICES := 8
+const SFX_PITCH_VARY := [1.0, 1.04, 0.97, 1.02, 0.95, 1.06]  # 繰り返す効果音の高さの揺らし(順に。Phase 5)
+const COUNT_PITCH := {3: 1.0, 2: 1.12, 1: 1.26}  # 数え 3・2・1 の音の高さ(1 に近いほど高い)
 const BOT_EARLY_MS := 25  # bot が避けるを敵の殴る拍より早く押す長さ
 const BOT_JUMP_EARLY_MS := 150  # bot が地鳴らしの拍より早く跳ぶ長さ
 
