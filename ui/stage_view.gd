@@ -29,6 +29,7 @@ const FLOOR_Y := 560.0
 const RING := Vector2(64.0, 16.0)  # 拍の輪の一番大きい時の横・縦の半径(足元の楕円)
 const ENEMY_H := 140.0
 const BOSS_R := 84.0
+const BOSS_TEXT_OUTLINE := 18  # ボスの型の字(「拳」「速い拳」…)の縁取りの太さ(px)。0.5.2 までは 10 で、暗い縁が背景の看板に溶けた
 const BOSS_COUNT_Y := 300.0  # ボスの数えの丸の高さ(床から px)。予兆で振り上げた光る拳(床から約 240 px)に重ねない
 const PRESS_ACTIONS := ["jump", "light", "heavy", "dodge"]
 
@@ -56,6 +57,7 @@ var mode := "play"  # play・paused・count_in・done
 var attempt := 0  # 何回目の通しか(倒れてやり直すと 1 増える)
 var seen := {}  # event の数(smoke と probe が読む)
 var max_ms := -1000000  # 渡した曲の位置の最大
+var input_ms := -1000000  # 押しに付けて渡した曲の位置の最大(戻さない。press_input)
 var steps_max := 0  # 1 フレームで回した step の最大
 var capped := 0  # 上限(MAX_STEPS_PER_FRAME)まで回したフレームの数
 var draws := 0
@@ -134,6 +136,7 @@ func start() -> void:
 	_end_at = -1
 	_result = {}
 	max_ms = -1000000
+	input_ms = -1000000
 	_bot_pos = 0
 	count_n = 0
 	_last_advance_at = Time.get_ticks_msec()
@@ -167,6 +170,13 @@ func _pressed(a: String) -> bool:
 			_blocked.erase(a)
 		return false
 	return Input.is_action_just_pressed(a)
+
+
+## このフレームの入力に付ける曲の位置: 曲の位置は揺れて戻ることがある(窓で 450〜650 fps の時、最大 11 ms。2026-12-15)ので、
+## 前のフレームに渡した位置より戻さない(戻ったフレームの押しが早く判定されないように)。core の判定の式は変えない。
+func press_input(ms: int) -> Dictionary:
+	input_ms = maxi(input_ms, ms)
+	return _read_input(input_ms)
 
 
 func _read_input(ms: int) -> Dictionary:
@@ -250,7 +260,7 @@ func _play_frame(now: int) -> void:
 			world.push_input(bot_inputs[_bot_pos])
 			_bot_pos += 1
 	else:
-		world.push_input(_read_input(ms))  # D-2: 押した位置は、届いたフレームの曲の位置
+		world.push_input(press_input(ms))  # D-2: 押した位置は、届いたフレームの曲の位置(前のフレームより戻さない)
 	_advance(ms, now)
 	if world.state() != "playing":
 		mode = "done"
@@ -659,4 +669,5 @@ func _draw_boss_hud(now: int) -> void:
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Kit.C_TEXT)
 	var t := float(now - _boss_text_at) / B.BOSS_TEXT_MS
 	if t >= 0.0 and t < 1.0:
-		_outlined(_boss_text, Vector2(0, 250), HORIZONTAL_ALIGNMENT_CENTER, 1280, 56, 10, Color(Kit.C_WARN, 1.0 - t * t))
+		# 背景の看板(1-b の吊り看板など)に重なっても読めるよう、縁取りを太くする(BOSS_TEXT_OUTLINE)
+		_outlined(_boss_text, Vector2(0, 250), HORIZONTAL_ALIGNMENT_CENTER, 1280, 56, BOSS_TEXT_OUTLINE, Color(Kit.C_WARN, 1.0 - t * t))

@@ -213,7 +213,7 @@ func _screens() -> bool:
 		await get_tree().process_frame
 	await _frames(10)
 	var resumed: bool = view.mode == "play" and view.world.tick > tick_paused
-	main._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	main.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT)  # 本物の窓と同じ道(知らせの中では子を足せない)
 	await _frames(2)
 	var auto: bool = main.top() is Pause and main.top().reason == S.PAUSE_FOCUS
 	for i in 3:

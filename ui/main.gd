@@ -374,8 +374,8 @@ func apply_keys() -> void:
 # ---------- 自動で止める(FR-17) ----------
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		open_pause(S.PAUSE_FOCUS)
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:  # 本物の窓では propagate_notification の中で来て、その間は子を足せない → 後回し
+		open_pause.call_deferred(S.PAUSE_FOCUS)
 
 
 func _on_joy(_device: int, connected: bool) -> void:

@@ -125,7 +125,7 @@ func test_pause_manual_focus_out_pad_out_and_count_in() -> bool:
 	m.top().chose.emit("resume", null)
 	ok(m.stack.is_empty() and v.mode == "count_in", "続ける → 数え")
 	ok(v.music.is_playing(), "数えの間は曲を流す")
-	m._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	m.open_pause(S.PAUSE_FOCUS)  # 窓から離れた知らせは後回しでこれを呼ぶ(下の test_focus_out_via_propagate_keeps_pause_in_tree、通しは smoke)
 	ok(m.top() is Pause and m.top().reason == S.PAUSE_FOCUS, "窓から離れると止まる(数えの間も)")
 	m._on_joy(0, false)
 	eq(m.stack.size(), 1, "止まっている時に重ねない")
@@ -135,8 +135,20 @@ func test_pause_manual_focus_out_pad_out_and_count_in() -> bool:
 	m.top().chose.emit("retry", null)
 	ok(m.screen is StageView and m.stack.is_empty() and m.stage_view.world.tick == -1, "最初からやり直す")
 	m.show_title()
-	m._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	m.open_pause(S.PAUSE_FOCUS)
 	ok(m.stack.is_empty(), "面の外では止めない")
+	_done(m)
+	return true
+
+
+## 本物の窓では、窓から離れた知らせは propagate_notification で来る。その間 main は子を足せない(add_child が失敗し、面が止まったまま一時停止が
+## 木に入らず Esc も効かなかった。兄弟の TrickTrail で 2026-12-15 に窓で見つけた)。知らせの中では一時停止を後回しにし、止まったのに画面に一時停止が無い形にしない。
+func test_focus_out_via_propagate_keeps_pause_in_tree() -> bool:
+	var m := _main()
+	m.start_stage("1-1")
+	m.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	ok(m.stack.all(func(n: Node) -> bool: return n.is_inside_tree()), "重ねた画面は全部木の中")
+	ok(m.stage_view.mode == "play" or (m.top() is Pause and m.top().is_inside_tree()), "面が止まるなら一時停止が見えている")
 	_done(m)
 	return true
 
@@ -369,6 +381,33 @@ func test_calib_suggests_from_presses() -> bool:
 	eq(c.suggestion, -30, "提案 = 今のずれ + (−中央値)= 10 − 40")
 	ok(c.first.text == S.CALIB_APPROVE and c.first.has_focus(), "このずれにするが選ばれている")
 	_done(m)
+	return true
+
+
+## キーの割り当ての動作の行は、字の左右に 12 px の隙間がある(選んだ行の枠が最初の字に掛かっていた。2026-12-15 に窓で見た)。
+func test_key_rows_have_side_padding() -> bool:
+	var m := _main()
+	m.open_keys()
+	var k: Node = m.top()
+	for a: String in k.rows:
+		for st: String in ["normal", "focus", "hover"]:
+			var sb: StyleBox = k.rows[a].get_theme_stylebox(st)
+			ok(sb.content_margin_left >= 12 and sb.content_margin_right >= 12, "%s の %s の隙間 %d・%d" % [a, st, sb.content_margin_left, sb.content_margin_right])
+	_done(m)
+	return true
+
+
+## 画面から渡す押しの位置は、曲の位置が戻ったフレームでも前のフレームより戻らない(窓で最大 11 ms 戻った。2026-12-15)。
+func test_press_position_never_goes_back() -> bool:
+	Main.register_inputs()
+	var v: Node2D = StageView.new()
+	var got: Array = []
+	for ms: int in [1000, 989, 1005, 1005, 994, 2000]:
+		got.append(v.press_input(ms)["song_ms"])
+	eq(got, [1000, 1000, 1005, 1005, 1005, 2000], "押しの位置は単調")
+	for n: Node in [v.back, v.view, v.flash, v.top]:
+		n.free()
+	v.free()
 	return true
 
 

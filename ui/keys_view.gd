@@ -13,6 +13,7 @@ signal changed
 var save: RefCounted  # save/save_store.gd
 var waiting := ""  # キーを待っている動作
 var rows := {}  # 動作 → ボタン
+const ROW_PAD := 12  # 動作の行の字の左右の隙間(px)。選んだ行の枠が最初の字に掛からない(ほかのゲームと同じ)
 
 
 func _ready() -> void:
@@ -25,6 +26,11 @@ func _ready() -> void:
 		var b := Kit.button(box, "", _wait.bind(a))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 22)
+		for st: String in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
+			var sb: StyleBox = b.get_theme_stylebox(st).duplicate()
+			sb.content_margin_left = ROW_PAD
+			sb.content_margin_right = ROW_PAD
+			b.add_theme_stylebox_override(st, sb)
 		rows[a] = b
 	Kit.button(box, S.KEYS_RESET, func() -> void:
 		save.reset_keys()
