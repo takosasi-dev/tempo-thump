@@ -13,10 +13,10 @@ def _shield(kit, rig, s, add):
     add("box", "shield_band", (0.15, 0.64, 0.1), (0.46, NEAR - 0.12, 1.42), _thug.dark(P["shield"], 0.62), "spine", ranges=up, rot=(0, 0, 52), line=None)
     add("ball", "shield_boss", (0.1, 0.1, 0.13), (0.52, NEAR - 0.42, 1.06), P["guard"], "spine", ranges=up)
     # 崩れた盾(腰の前に横倒し)
-    add("box", "shield_low", (0.14, 0.62, 1.1), (0.42, NEAR - 0.12, 0.6), P["shield"], "hips", ranges=["broken"], rot=(0, 75, 40), line_w=0.034)
+    add("box", "shield_low", (0.14, 0.62, 1.1), (0.42, NEAR - 0.12, 0.6), P["shield"], "hips", ranges=["broken", "hurt"], rot=(0, 75, 40), line_w=0.034)
 
 
 def build(kit):
     return _thug.build(kit, {"body": P["guard"], "fist": P["guard"], "gear": "cap", "hot_fist": False, "extras": _shield,
                              "poses": {"stance": HOLD},
-                             "anims": ["idle", "broken", "knock", "down"]})
+                             "anims": ["idle", "broken", "knock", "down", "hurt"]})

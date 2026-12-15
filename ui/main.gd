@@ -24,6 +24,9 @@ const Smoke := preload("res://ui/smoke.gd")
 const MENU_SONG := "res://data/menu/title.json"  # タイトルとメニューの曲(tools/gen_beat.py --stage が作る 1 層)
 const SMOKE_SAVE := "user://smoke_save.json"  # --smoke は手元の保存に触らない(毎回消して決まった状態から)
 const BUSES := ["Music", "SFX"]  # 曲と効果音の音量の母線(audio/music.gd・audio/sfx.gd が使う)
+# 全体の母線を下げておく余裕(dB)。曲(base+fever の最大は 4-1 の −0.7 dBFS)の拍の頭に、同じ拍で重なりうる効果音(強い殴り・崩し・敵の殴り・数え・ボスの型・フィーバー)を
+# 音量の設定を両方最大で重ねても割れない(tests/test_ui.gd が全部の面の全部の拍の頭で確かめる)。0.5.1 までは 0 で、重ねると最大 +4.5 dBFS だった
+const MASTER_DB := -6.0
 # キーボードとゲームパッドの初期の割り当て(§9.1)。[キー, ボタン, 軸, 軸の向き]
 const BINDINGS := {
 	"move_left": [KEY_A, JOY_BUTTON_DPAD_LEFT, JOY_AXIS_LEFT_X, -1.0],
@@ -69,6 +72,7 @@ static func register_inputs() -> void:
 
 ## 曲と効果音の母線を作る(無ければ)。Master に流す。
 static func ensure_buses() -> void:
+	AudioServer.set_bus_volume_db(0, MASTER_DB)
 	for name: String in BUSES:
 		if AudioServer.get_bus_index(name) < 0:
 			AudioServer.add_bus()

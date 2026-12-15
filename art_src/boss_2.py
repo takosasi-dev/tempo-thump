@@ -16,4 +16,4 @@ def _extras(kit, add):
 
 def build(kit):
     return _boss.build(kit, {"body": P["iron"], "fist": P["rust"], "extras": _extras,
-                             "anims": ["idle", "walk", "tell_fist", "fist", "tell_rush", "rush", "down"]})
+                             "anims": ["idle", "walk", "tell_fist", "fist", "tell_rush", "rush", "down", "hurt", "stagger", "broken", "tell_fast"]})

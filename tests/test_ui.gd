@@ -118,6 +118,108 @@ func test_sfx_peaks_do_not_clip() -> bool:
 	return true
 
 
+## Phase 5 の残り: 曲の拍の頭に効果音を重ねても割れない(−1 dBFS 未満)。全部の面の曲(base と fever を両方鳴らす)の全部の拍の頭に、
+## 作り直した 8 音と、同じ拍で重なりうる組を頭をそろえて足す。音量の設定は両方最大(1.0)、効果音は SFX_VOLUME_DB、全体は Main.MASTER_DB。
+## 曲は 22050 Hz なので 1 つのサンプルを 2 回使う。高さの揺らし(±6%)は最大の値をほとんど変えないので 1 で見る。
+const MIX_SETS := [["hit_good"], ["hit_perfect"], ["hit_miss"], ["heavy"], ["dodge"], ["swing"], ["hurt"], ["down"],
+	["heavy", "swing", "count", "clang"], ["hit_perfect", "swing", "count", "hurt"], ["dodge", "counter", "swing", "count"],
+	["hit_perfect", "fever_start", "swing", "count"], ["heavy", "down", "swing", "count"],
+	["heavy", "clang", "swing", "count", "boss_phase", "fever_start"]]  # 小節の頭(ボスの型・フィーバー)に殴りが重なる
+const MIX_BLOCK := 256
+
+
+func test_sfx_over_music_beats_do_not_clip() -> bool:
+	Main.ensure_buses()
+	eq(AudioServer.get_bus_volume_db(0), Main.MASTER_DB, "全体の母線は MASTER_DB に下げてある")
+	var limit := db_to_linear(-1.0)
+	var sets: Array = []  # [名前, 足した波形(44100 Hz、SFX_VOLUME_DB を掛けた), ブロックごとの最大]
+	for names: Array in MIX_SETS:
+		var s := PackedFloat32Array()
+		for n: String in names:
+			var w := TM.read_wav("res://assets/sfx/%s.wav" % n)
+			eq(w.get("rate", 0), 44100, "%s.wav は 44100 Hz" % n)
+			if s.size() < w["samples"]:
+				s.resize(w["samples"])
+			for i in w["samples"]:
+				s[i] += w["data"].decode_s16(2 * i) / 32768.0 * db_to_linear(B.SFX_VOLUME_DB)
+		var bmax := PackedFloat32Array()
+		bmax.resize(ceili(s.size() / float(MIX_BLOCK)))
+		for i in s.size():
+			bmax[i / MIX_BLOCK] = maxf(bmax[i / MIX_BLOCK], absf(s[i]))
+		sets.append(["+".join(names), s, bmax])
+	var songs: Array = []  # [面, base + fever(22050 Hz), ブロック(128)ごとの最大, 拍の秒, offset 秒]
+	for id: String in Chart.list_ids():
+		var st: Dictionary = Chart.load_stage(id)["stage"]
+		var dir := Chart.path_of(id).get_base_dir()
+		var base := TM.read_wav(dir.path_join(st["music"]["base"]))
+		var fever := TM.read_wav(dir.path_join(st["music"]["fever"])) if st["music"].has("fever") else {}
+		ok(not base.is_empty() and base["rate"] * 2 == 44100, "%s の曲は 22050 Hz の WAV" % id)
+		if base.is_empty():
+			continue
+		var m := PackedFloat32Array()
+		m.resize(base["samples"])
+		for i in base["samples"]:
+			m[i] = (base["data"].decode_s16(2 * i) + (fever["data"].decode_s16(2 * i) if not fever.is_empty() else 0)) / 32768.0
+		var mmax := PackedFloat32Array()
+		mmax.resize(ceili(m.size() / float(MIX_BLOCK / 2)) + 1)
+		for i in m.size():
+			mmax[i / (MIX_BLOCK / 2)] = maxf(mmax[i / (MIX_BLOCK / 2)], absf(m[i]))
+		songs.append([id, m, mmax, 60.0 / float(st["bpm"]), float(st.get("offset_ms", 0)) / 1000.0])
+	var got := mix_worst(songs, sets, db_to_linear(Main.MASTER_DB), limit)
+	print("  拍の頭に効果音を重ねた最大(全体 %.0f dB): %.3f(%.1f dBFS、%s)・見積りの最大 %.3f・サンプルで足したブロック %d" %
+		[Main.MASTER_DB, got[2], linear_to_db(maxf(got[2], 1e-6)), got[4], got[0], got[3]])
+	ok(got[2] < limit, "拍の頭に効果音を重ねると割れる: %.3f(%s)" % [got[2], got[4]])
+	# 全体を下げなければ割れる(0.5.1 の形。測り方が効いているかの確かめ)
+	var flat := mix_worst(songs, sets.slice(8, 9), 1.0, limit)  # 強い殴り+崩し+敵の殴り+数えの組だけ(全部の組だと遅い)
+	print("  全体 0 dB なら: サンプルで足した最大 %.3f(%.1f dBFS、%s)" % [flat[2], linear_to_db(flat[2]), flat[4]])
+	ok(flat[2] >= 1.0, "全体 0 dB なら割れるはず: %.3f" % flat[2])
+	return true
+
+
+## 全部の面の全部の拍の頭に、効果音の組を頭をそろえて足す(全体の音量 master を曲と効果音の両方に掛ける。曲と効果音の設定は 1.0)。
+## [ブロックの見積りの最大, その場所, サンプルで足した最大, サンプルで足したブロックの数, その場所]。見積り(曲のブロックの最大 + 効果音のブロックの最大)が
+## limit の 9 割に届くブロックだけサンプルごとに足す(見積りが limit に届かないブロックは割れようがないので、サンプルで足した最大 < limit なら全部 < limit)。
+static func mix_worst(songs: Array, sets: Array, master: float, limit: float) -> Array:
+	var bound := 0.0
+	var bound_at := ""
+	var worst := 0.0
+	var worst_at := ""
+	var exact := 0
+	var half := MIX_BLOCK / 2
+	for song: Array in songs:
+		var m: PackedFloat32Array = song[1]
+		var mmax: PackedFloat32Array = song[2]
+		var beats := floori((m.size() / 22050.0 - song[4]) / song[3])
+		for b in beats:
+			var h := roundi((song[4] + b * song[3]) * 44100.0)  # 拍の頭(44100 Hz のサンプル)
+			for mix_set: Array in sets:
+				if b % 4 != 0 and ("boss_phase" in mix_set[0] or "fever_start" in mix_set[0]):
+					continue  # ボスの型とフィーバーの始まりは小節の頭(拍 0・4・8…)にだけ鳴る
+				var s: PackedFloat32Array = mix_set[1]
+				var bmax: PackedFloat32Array = mix_set[2]
+				for j in bmax.size():
+					var a := (h + j * MIX_BLOCK) / 2 / half  # 曲のブロック(このブロックは曲のブロック 2 つにまたがりうる)
+					if a + 1 >= mmax.size():
+						break
+					var est := (maxf(mmax[a], mmax[a + 1]) + bmax[j]) * master
+					if est > bound:
+						bound = est
+						bound_at = "%s の拍 %d に %s" % [song[0], b, mix_set[0]]
+					if est < limit * 0.9:
+						continue
+					exact += 1
+					for k in MIX_BLOCK:
+						var i := j * MIX_BLOCK + k
+						var mi := (h + i) / 2
+						if i >= s.size() or mi >= m.size():
+							break
+						var v := absf(m[mi] + s[i]) * master
+						if v > worst:
+							worst = v
+							worst_at = "%s の拍 %d に %s" % [song[0], b, mix_set[0]]
+	return [bound, bound_at, worst, exact, worst_at]
+
+
 ## Phase 5: 繰り返す音は高さを決まった並びで揺らし、高さを渡せばその高さ。ほかの音は 1。
 func test_sfx_pitch_variation() -> bool:
 	var s := Sfx.new()

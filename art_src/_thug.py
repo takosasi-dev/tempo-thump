@@ -8,7 +8,7 @@ NEAR, FAR = -0.2, 0.2  # 手前と奥の手足の奥行き(m)
 # 動きのコマの範囲(1 拍 = 24 コマ)。種類ごとに使う物だけ描き出す
 RANGES = {
     "idle": (1, 48), "walk": (61, 108), "tell": (121, 144), "attack": (161, 184), "knock": (201, 224),
-    "down": (241, 264), "drum": (281, 304), "broken": (321, 368), "rush": (381, 404),
+    "down": (241, 264), "drum": (281, 304), "broken": (321, 368), "rush": (381, 404), "hurt": (421, 444),
 }
 # 拍の長さと 1 拍のコマ数(繰り返す動きは 1 拍 4 コマ、殴り・倒れるは 8 コマ)
 SPECS = {
@@ -21,6 +21,7 @@ SPECS = {
     "drum": {"loop": True, "beats": 1, "marks": {"hit": 281}},
     "broken": {"loop": True, "beats": 2, "per_beat": 4},
     "rush": {"loop": True, "beats": 1, "per_beat": 4},
+    "hurt": {"loop": False, "beats": 1, "per_beat": 4},
 }
 
 # 構え(殴る人より背を丸め、拳を胸の前に)
@@ -35,6 +36,8 @@ KNOCK = {"spine": -38, "head": 28, "arm_n": -45, "fore_n": 35, "arm_f": -65, "fo
          "thigh_n": 32, "shin_n": -45, "thigh_f": -12, "shin_f": -30}
 FALL = {"hips": -40, "spine": -20, "head": 18, "arm_n": -85, "fore_n": 20, "arm_f": -95, "fore_f": 10,
         "thigh_n": 50, "shin_n": -25, "thigh_f": 30, "shin_f": -12}
+# 殴られた(吹き飛ばない弱い殴り。Phase 5 の残り): 頭がのけぞり、腕が胸の前へ縮む(吹き飛ぶ KNOCK より小さく、構えへ戻りかける)
+FLINCH = {**STANCE, "spine": -22, "head": 30, "arm_n": 16, "fore_n": 70, "arm_f": 24, "fore_f": 80, "thigh_n": 26, "shin_n": -36}
 LIE = {"hips": -84, "spine": -6, "head": 12, "arm_n": -150, "fore_n": 10, "arm_f": -160, "fore_f": 5,
        "thigh_n": 22, "shin_n": -45, "thigh_f": 8, "shin_f": -20}
 
@@ -116,8 +119,12 @@ def build(kit, look):
     poses = look.get("poses", {})
     stance = poses.get("stance", STANCE)
 
+    last = [0, {}, (0.0, 0.0)]  # 一番後ろのキー(後ろに動きを足す前に同じ姿勢を置き、前の動きの尻のコマを変えない)
+
     def pose(f, angles, off=(0.0, 0.0)):
         rig.pose(f, angles, offset=(off[0] * s, off[1] * s))
+        if f >= last[0]:
+            last[:] = [f, angles, off]
 
     # 待機(2 拍): 拍の頭で沈み、肩をゆする
     dip = {**stance, "spine": stance.get("spine", 0) + 4, "thigh_n": 28, "shin_n": -40, "thigh_f": -8, "shin_f": -22}
@@ -157,6 +164,12 @@ def build(kit, look):
         pose(f, a, (x, -0.03))
     if look.get("pose_more"):
         look["pose_more"](pose, stance)
+    # 殴られた(1 拍、最後のコマのまま。Phase 5 の残り)。手前に一番後ろのキーと同じ姿勢を置く(前の動きの尻の取っ手を平らに保つ)
+    pose(last[0] + 4, last[1], last[2])
+    pose(421, {**FLINCH, "arm_f": stance.get("arm_f", 0) - 10}, (-0.1, -0.04))
+    pose(427, {**FLINCH, "spine": -26, "head": 34}, (-0.13, -0.05))
+    pose(435, {**FLINCH, "spine": -6, "head": 12, "fore_n": 80}, (-0.06, -0.03))
+    pose(445, {**FLINCH, "spine": -2, "head": 6, "fore_n": 90}, (-0.04, -0.02))
 
     return {
         "size_px": (480, 420),

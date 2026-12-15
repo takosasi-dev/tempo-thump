@@ -10,6 +10,10 @@ const B := preload("res://core/balance.gd")
 const EnemyArt := preload("res://ui/enemy_art.gd")
 const EnemyKinds := preload("res://core/enemy_kinds.gd")
 const StageView := preload("res://ui/stage_view.gd")
+const Fx := preload("res://ui/fx.gd")
+const Chart := preload("res://core/chart.gd")
+const Bot := preload("res://core/bot.gd")
+const World := preload("res://core/world.gd")
 
 # 敵の種類ごとに core がとり得る状態(core/enemy_kinds.gd)。ボスは型ごと(BOSS_STATES)
 const ENEMY_STATES := {
@@ -169,6 +173,52 @@ func test_boss_forms_have_animations() -> bool:
 	return true
 
 
+## Phase 5 の残り: 殴られた・ボスの崩れ・構えが崩れたボス・速い拳の予兆の絵がシートにあり、別の絵。予兆と殴りは殴られても消さない。
+func test_hurt_stagger_broken_fast() -> bool:
+	for kind: String in ["puncher", "twin", "rusher", "drummer"]:
+		eq(EnemyArt.pick(_enemy(kind, "idle"), 0.0, -1.0, 0.3)[0], "hurt", "%s は殴られた絵" % kind)
+	eq(EnemyArt.pick(_enemy("guard", "idle", {"guard": false}), 0.0, -1.0, 0.3)[0], "hurt", "構えの崩れた盾は殴られた絵")
+	eq(EnemyArt.pick(_enemy("guard", "idle"), 0.0, -1.0, 0.3)[0], "idle", "構えた盾は受けた姿のまま")
+	eq(EnemyArt.pick(_enemy("puncher", "count"), 0.0, -1.0, 0.3)[0], "tell", "数えの間は殴られても予兆の絵")
+	eq(EnemyArt.pick(_enemy("puncher", "attack"), 0.0, -1.0, 0.3)[0], "attack", "殴る間は殴りの絵")
+	for boss: String in B.BOSSES:
+		var sh := Sprites.load_sheet(boss)
+		var forms: Array = B.BOSS_PHASES[boss]
+		var cases := {"hurt": [_enemy(boss, "idle"), -1.0, 0.3, {}], "stagger": [_enemy(boss, "idle"), -1.0, -1.0, {"stagger_t": 0.2}]}
+		if "guard" in forms:
+			cases["broken"] = [_enemy(boss, "walk", {"guard": false}), -1.0, -1.0, {"phase": "guard"}]
+		if "fist" in forms or "fast" in forms or "guard" in forms:
+			cases["tell_fast"] = [_enemy(boss, "count", {"attack": "fist"}), -1.0, -1.0, {"fast": true}]
+		for want: String in cases:
+			var c: Array = cases[want]
+			var pk := EnemyArt.pick(c[0], 0.4, c[1], c[2], c[3])
+			eq(pk[0], want, "%s の %s" % [boss, want])
+			ok(sh["frames"].has_animation(want), "%s のシートに %s" % [boss, want])
+			if sh["frames"].has_animation(want):
+				var a: AtlasTexture = sh["frames"].get_frame_texture(want, 0)
+				var idle: AtlasTexture = sh["frames"].get_frame_texture("idle", 0)
+				ok(a.region != idle.region, "%s の %s は待機と別の絵" % [boss, want])
+		eq(EnemyArt.pick(_enemy(boss, "count", {"attack": "slam"}), 0.0, -1.0, 0.3, {"stagger_t": 0.2, "fast": true})[0], "tell_slam",
+			"%s: 数えの間は殴られても崩れても予兆の絵(縮んだ地鳴らしは地鳴らしの予兆)" % boss)
+	eq(EnemyArt.pick(_enemy("boss_2", "idle", {"guard": true}), 0.0, -1.0, -1.0, {"phase": "guard"})[0], "idle", "構えている間は崩れの絵でない")
+	eq(EnemyArt.pick(_enemy("boss_1", "idle"), 0.0, -1.0, -1.0, {"phase": "fist"})[0], "idle", "構えの型でなければ崩れの絵でない")
+	# 画面の持ち物: 盾に止められた殴りは殴られた絵にしない・数え 3 が裏拍なら縮んだ数え・ボスの殴りを消したら崩れ
+	var f := Fx.new()
+	f.on_event({"type": "hit", "target": 1, "timing": "good", "by": "light", "guarded": true}, 1000)
+	eq(f.hurt_t(1, 1050), -1.0, "盾に止められた殴りは殴られた絵にしない")
+	f.on_event({"type": "hit", "target": 1, "timing": "good", "by": "light", "guarded": false}, 1000)
+	ok(f.hurt_t(1, 1050) >= 0.0, "効いた殴りは殴られた絵")
+	f.on_event({"type": "enemy_count", "id": 2, "n": 3, "half": 41}, 1000)
+	ok(f.look_of(2, 1000, "")["fast"], "裏拍の数え 3 は縮んだ数え")
+	f.on_event({"type": "enemy_count", "id": 2, "n": 2, "half": 42}, 1000)
+	ok(f.look_of(2, 1000, "")["fast"], "続く数えもそのまま")
+	f.on_event({"type": "enemy_count", "id": 2, "n": 3, "half": 60}, 1000)
+	ok(not f.look_of(2, 1000, "")["fast"], "拍の頭の数え 3 は普段の数え")
+	f.on_event({"type": "stagger", "id": 3}, 1000)
+	ok(f.stagger_t(3, 1100) > 0.0 and f.stagger_t(3, 1000 + Fx.STAGGER_MS) < 0.0, "崩れの絵は STAGGER_MS の間")
+	return true
+
+
 ## 予兆(数えの間)は待機と違う絵(形)で、数えが進むほど赤く寄る(色)。数えていなければ色はそのまま。
 func test_tell_differs_in_shape_and_colour() -> bool:
 	for thing: String in ["puncher", "rusher", "twin_a", "twin_b", "boss_1", "boss_2", "boss_3", "boss_4"]:
@@ -182,6 +232,120 @@ func test_tell_differs_in_shape_and_colour() -> bool:
 	var c1 := EnemyArt.tell_tint(_enemy("puncher", "count", {"count": 1}), 1.0)
 	ok(c1.g < c3.g and c3.g < 1.0 and c1.r == 1.0, "数えが進むほど赤い: %s → %s" % [c3, c1])
 	eq(EnemyArt.tell_tint(_enemy("puncher", "idle"), 0.5), Color(1, 1, 1, 0.5), "数えていなければ色はそのまま")
+	return true
+
+
+## 速い拳の予兆は、world の events を画面の fx に流した通しの流れで、縮んだ数え(core の step が半拍)の間だけ出る(数えの最初の半拍も)。
+## bot で 1-b(拳・地鳴らし・速い拳)と 4-b(全部の型)を通し、ボスが拳を数えている snapshot を全部見る。
+func test_fast_fist_tell_through_events() -> bool:
+	for id: String in ["1-b", "4-b"]:
+		var st: Dictionary = Chart.load_stage(id)["stage"]
+		var w := World.new(st, 1)
+		var bot := Bot.new(st)
+		var f := Fx.new()
+		var ms := Bot.START_MS
+		var snap := w.snapshot()
+		var seen := {true: 0, false: 0}
+		var wrong := 0
+		while w.state() == "playing":
+			w.push_input(bot.decide(snap, ms))
+			w.advance_to(ms)
+			for ev: Dictionary in w.events():
+				f.on_event(ev, ms)
+			snap = w.snapshot()
+			var bp := float(snap["beat"]["index"]) + float(snap["beat"]["phase"])
+			for e: Dictionary in snap["enemies"]:
+				if not EnemyKinds.is_boss(e["kind"]) or e["state"] != "count" or e["attack"] != "fist":
+					continue
+				var truth := false
+				for en: EnemyKinds.Enemy in w.enemies:
+					if en.id == int(e["id"]):
+						truth = en.step == B.COUNT_HALVES_DRUM
+				var got: String = EnemyArt.pick(e, bp, -1.0, -1.0, f.look_of(int(e["id"]), ms, snap["boss_phase"]))[0]
+				seen[truth] += 1
+				if (got == "tell_fast") != truth:
+					wrong += 1
+			ms += 17
+		ok(seen[true] > 0 and seen[false] > 0, "%s で縮んだ数えと普段の数えの両方を見た: %s" % [id, seen])
+		eq(wrong, 0, "%s で速い拳の予兆の絵が縮んだ数えと食い違った snapshot の数" % id)
+	return true
+
+
+## Phase 5 の残り: 予兆の赤(光る拳・奥の拳・数え 3・2・1 で赤く寄せた色)と区域 3 の提灯(赤い提灯・灯った提灯。拍の間に BG_GLOW で暗くなった色も)が
+## 紛らわしくない。RGB の距離・明るさの比(WCAG の式)・Lab の差(ΔE76)を、普段の見え方と 1 型・2 型(Machado 2009、強さ 1.0)で測る。
+const TELL_MIN_DE := 30.0  # どの見え方でも Lab の差がこれ以上(0.5.1 の提灯は 1 型で 12.2)
+const TELL_MIN_RATIO := 1.4  # どの見え方でも明るさの比がこれ以上(0.5.1 は 1.01)
+const TELL_MIN_RGB := 50.0  # RGB(0〜255)の距離(0.5.1 は 1 型で 28.9)
+const PROTAN := [Vector3(0.152286, 1.052583, -0.204868), Vector3(0.114503, 0.786281, 0.099216), Vector3(-0.003882, -0.048116, 1.051998)]
+const DEUTAN := [Vector3(0.367322, 0.860646, -0.227968), Vector3(0.280085, 0.672501, 0.047413), Vector3(-0.011820, 0.042940, 0.968881)]
+
+
+static func _lin(c: Color) -> Vector3:
+	var f := func(v: float) -> float: return v / 12.92 if v <= 0.04045 else pow((v + 0.055) / 1.055, 2.4)
+	return Vector3(f.call(c.r), f.call(c.g), f.call(c.b))
+
+
+static func _srgb(l: Vector3) -> Color:
+	var f := func(v: float) -> float:
+		v = clampf(v, 0.0, 1.0)
+		return v * 12.92 if v <= 0.0031308 else 1.055 * pow(v, 1.0 / 2.4) - 0.055
+	return Color(f.call(l.x), f.call(l.y), f.call(l.z))
+
+
+## 色覚の型の見え方(線形の RGB に行列を掛ける)。m が空なら普段の見え方。
+static func _see(c: Color, m: Array) -> Color:
+	if m.is_empty():
+		return c
+	var l := _lin(c)
+	return _srgb(Vector3(m[0].dot(l), m[1].dot(l), m[2].dot(l)))
+
+
+static func _lum(c: Color) -> float:
+	return _lin(c).dot(Vector3(0.2126, 0.7152, 0.0722))
+
+
+static func _lab(c: Color) -> Vector3:
+	var l := _lin(c)
+	var xyz := Vector3(Vector3(0.4124, 0.3576, 0.1805).dot(l) / 0.95047, Vector3(0.2126, 0.7152, 0.0722).dot(l), Vector3(0.0193, 0.1192, 0.9505).dot(l) / 1.08883)
+	var f := func(v: float) -> float: return pow(v, 1.0 / 3.0) if v > 0.008856 else 7.787 * v + 16.0 / 116.0
+	var fx: float = f.call(xyz.x)
+	var fy: float = f.call(xyz.y)
+	var fz: float = f.call(xyz.z)
+	return Vector3(116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+
+
+## [RGB の距離, ΔE76, 明るさの比]。
+static func color_gap(a: Color, b: Color) -> Array:
+	var rgb := Vector3(a.r - b.r, a.g - b.g, a.b - b.b).length() * 255.0
+	var la := _lum(a)
+	var lb := _lum(b)
+	return [rgb, _lab(a).distance_to(_lab(b)), (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)]
+
+
+func test_tell_red_apart_from_lanterns() -> bool:
+	var hot := Kit.color("hot")
+	var tells := {"光る拳": hot, "奥の光る拳": Color(hot.r * 0.85, hot.g * 0.85, hot.b * 0.85)}
+	for n: int in [3, 2, 1]:
+		var tint := EnemyArt.tell_tint(_enemy("puncher", "count", {"count": n}), 1.0)
+		tells["数え %d の拳" % n] = Color(hot.r * tint.r, hot.g * tint.g, hot.b * tint.b)
+	var lanterns := {}
+	for key: String in ["bg3_lantern", "bg3_glow"]:
+		var c := Kit.color(key)
+		lanterns[key] = c
+		lanterns[key + "(拍の間)"] = c.darkened(B.BG_GLOW)
+	var worst := [1e9, 1e9, 1e9]
+	for vision: Array in [["普段", []], ["1 型", PROTAN], ["2 型", DEUTAN]]:
+		for tn: String in tells:
+			for ln: String in lanterns:
+				var g := color_gap(_see(tells[tn], vision[1]), _see(lanterns[ln], vision[1]))
+				ok(g[0] >= TELL_MIN_RGB and g[1] >= TELL_MIN_DE and g[2] >= TELL_MIN_RATIO,
+					"%s: %s と %s が近い(RGB %.1f・ΔE %.1f・明るさの比 %.2f)" % [vision[0], tn, ln, g[0], g[1], g[2]])
+				for i in 3:
+					worst[i] = minf(worst[i], g[i])
+	print("  予兆の赤と提灯の差の最小: RGB %.1f・ΔE %.1f・明るさの比 %.2f" % worst)
+	# 0.5.1 の提灯の色は 1 型で近かった(測り方が効いているかの確かめ)
+	var old := color_gap(_see(Color("#B85A3A"), PROTAN), _see(hot, PROTAN))
+	ok(old[1] < TELL_MIN_DE and old[2] < TELL_MIN_RATIO, "0.5.1 の提灯は 1 型で近い: %s" % [old])
 	return true
 
 

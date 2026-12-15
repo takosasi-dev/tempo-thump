@@ -5,4 +5,4 @@ from palette import PALETTE as P
 
 def build(kit):
     return _thug.build(kit, {"body": P["puncher"], "fist": P["puncher_fist"], "gear": "hood",
-                             "anims": ["idle", "walk", "tell", "attack", "knock", "down"]})
+                             "anims": ["idle", "walk", "tell", "attack", "knock", "down", "hurt"]})

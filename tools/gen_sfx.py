@@ -1,5 +1,6 @@
 """効果音 19 を合成して assets/sfx/<名前>.wav に書く。標準ライブラリだけ・乱数は種を固定(何度回しても同じバイト列)。
 16bit PCM・モノラル・44100 Hz。Phase 5 で events のうち音の無かった物(盾・崩し・見切り・跳ぶ・数え・切れた・フィーバー・ボスの型・面の終わり)を足した。
+Phase 5 の残りで、前からの 8 音(殴り 3 つ・強い殴り・避ける・敵の殴り・被弾・倒れた)を同じ作り方(打音・胴・部分音・ノイズ・響きの重ね)に作り直した。
 写し元: knock-chain の tools/gen_sfx.py(コミット acc40f8。その元は parry-duel の df8197f)。合成の部品を写し、音はこのゲームの物にした。
     python tools/gen_sfx.py
 """
@@ -129,71 +130,97 @@ def thump(dur, f0, f1, decay, amount=2.2):
     return drive(norm(body), amount)
 
 
+def click(seed, gain=1.0):
+    """打つ瞬間の「チッ」(2 ms の高いノイズ)。音の頭を立てる(拍に合わせて鳴らす音が遅れて聞こえない)。"""
+    return [s * gain for s in burst(seed, 0.002, 6000, 4000, 0.8, 900, mode=2)]
+
+
+# ---------- 前からの 8 音(Phase 5 の残りで、後から足した 11 音と同じ作り方 = 打音・胴・部分音・ノイズ・響きの重ねに作り直した) ----------
+
 def hit_good():
-    # 拍に乗った弱い殴りの「パシッ」: 頭のノイズ + 軽い胴
-    out = silence(0.14)
-    mix(out, burst(11, 0.015, 2600, 1700, 1.0, 240), gain=0.75)
-    mix(out, thump(0.1, 260, 150, 34, 1.8), gain=0.7)
-    return lowpass(out, 6000)
+    # 拍に乗った弱い殴りの「パシッ」: 頭のチッ + 皮を打つ割れ + 軽い胴 + 短い中域の鳴り + 小さな響き
+    out = silence(0.16)
+    mix(out, click(101), gain=0.6)
+    mix(out, burst(11, 0.022, 2800, 1500, 1.0, 190), gain=0.75)
+    mix(out, thump(0.11, 250, 140, 30, 1.9), gain=0.7)
+    tone(out, 0, 0.06, 820, 660, gain=0.18, decay=70)
+    lowpass(out, 6500)
+    return reverb(out, 0.05, size=0.5, damp=0.5, wet=0.08)
 
 
 def hit_perfect():
-    # ぴったりの「バシッ」: 良より太く、上にきらめきを少し
-    out = silence(0.24)
-    mix(out, burst(13, 0.02, 3200, 1900, 1.0, 200), gain=0.8)
-    mix(out, thump(0.18, 220, 110, 20, 2.4), gain=0.9)
-    tone(out, 0, 0.16, 1760, 1700, gain=0.25, decay=24)
-    tone(out, 0, 0.16, 2637, 2600, gain=0.15, decay=30)
-    lowpass(out, 7500)
-    return reverb(out, 0.12, size=0.6, damp=0.45, wet=0.14)
+    # ぴったりの「バシーン」: 良より太い胴 + 割れ + 上のきらめき(3 つの部分音が少しずつ遅れて重なる)+ 高いシャン + 響き
+    out = silence(0.26)
+    mix(out, click(103), gain=0.7)
+    mix(out, burst(13, 0.026, 3300, 1800, 1.0, 170), gain=0.8)
+    mix(out, thump(0.2, 230, 100, 18, 2.4), gain=0.9)
+    for at, f, g in ((0.0, 1760, 0.22), (0.012, 2637, 0.15), (0.024, 3520, 0.09)):
+        tone(out, at, 0.18, f, f * 0.99, gain=g, decay=22)
+    mix(out, burst(113, 0.2, 6000, 9000, 1.3, 22, mode=2), at=0.01, gain=0.12)
+    lowpass(out, 8000)
+    return reverb(out, 0.14, size=0.62, damp=0.45, wet=0.15)
 
 
 def hit_miss():
-    # 拍を外した殴りの「ペチ」: 小さく軽い(D-3: 外れは弱い)
-    out = silence(0.08)
-    mix(out, burst(17, 0.012, 1600, 1200, 0.9, 300), gain=0.6)
-    mix(out, thump(0.06, 300, 220, 50, 1.2), gain=0.4)
-    return lowpass(out, 3500)
+    # 拍を外した殴りの「ペフ」: こもった小さな割れ + 弱い胴(D-3: 外れは弱く、気持ちよくしない)
+    out = silence(0.09)
+    mix(out, click(105), gain=0.3)
+    mix(out, burst(17, 0.016, 1500, 900, 0.9, 260), gain=0.6)
+    mix(out, thump(0.07, 300, 210, 46, 1.2), gain=0.45)
+    return lowpass(out, 2800)
 
 
 def heavy():
-    # 強い殴りが当たる「ドゴッ」: 低い胴を長めに + 中域の割れ + 響き
-    out = silence(0.34)
-    mix(out, thump(0.3, 110, 45, 12, 2.6), gain=0.95)
-    mix(out, burst(21, 0.04, 1800, 700, 0.9, 90), gain=0.8)
-    lowpass(out, 6000)
-    return reverb(out, 0.18, size=0.65, damp=0.45, wet=0.18)
+    # 強い殴りが当たる「ドゴォッ」: 頭のチッ + 低い胴を長めに + 中域の割れ + 砕けるざらつき(遅れて散る)+ 低いうなり + 響き
+    out = silence(0.36)
+    mix(out, click(107), gain=0.7)
+    mix(out, thump(0.32, 120, 42, 11, 2.7), gain=0.95)
+    mix(out, burst(21, 0.05, 1900, 650, 0.9, 80), gain=0.8)
+    mix(out, burst(117, 0.16, 3500, 1200, 1.1, 26), at=0.02, gain=0.22)
+    tone(out, 0, 0.3, 62, 48, gain=0.35, decay=9)
+    lowpass(out, 6500)
+    return reverb(out, 0.2, size=0.68, damp=0.45, wet=0.18)
 
 
 def dodge():
-    # 避けるの「シュッ」: 上から下へ動くノイズ
-    out = silence(0.16)
-    mix(out, burst(31, 0.16, 5200, 1400, 1.4, 14), gain=0.8)
-    return lowpass(out, 7000)
+    # 避けるの「シュバッ」: 上から下へ動く高い風 + 少し遅れて低い風(2 層で体が抜ける感じ)+ 尻の小さな擦れ
+    out = silence(0.2)
+    mix(out, burst(31, 0.15, 5600, 1500, 1.5, 15), gain=0.75)
+    mix(out, burst(131, 0.14, 1900, 650, 1.3, 16), at=0.025, gain=0.45)
+    mix(out, burst(133, 0.04, 3000, 2400, 1.0, 70, mode=2), at=0.12, gain=0.12)
+    return lowpass(out, 7500)
 
 
 def swing():
-    # 敵が殴る「ブン」: 低めの風切り(拍の頭に鳴る)
-    out = silence(0.18)
-    mix(out, burst(41, 0.18, 900, 2200, 1.6, 12), gain=0.7)
-    tone(out, 0, 0.12, 140, 90, gain=0.4, decay=20)
-    return lowpass(out, 4000)
-
-
-def hurt():
-    # 当たった「ゴッ」と下がる音
-    out = silence(0.28)
-    mix(out, thump(0.16, 160, 70, 18, 2.0), gain=0.8)
-    tone(out, 0.02, 0.24, 420, 210, gain=0.4, decay=10, bend=0.6)
+    # 敵が殴る「ブォン」: 拍の頭に低い打ち出し + 上がって下がる風切り(2 本の掃き)+ 低い胴
+    out = silence(0.2)
+    mix(out, click(141), gain=0.35)
+    tone(out, 0, 0.13, 150, 85, gain=0.45, decay=18)
+    mix(out, burst(41, 0.08, 800, 2300, 1.6, 6), gain=0.6)
+    mix(out, burst(143, 0.12, 2300, 900, 1.6, 18), at=0.06, gain=0.5)
     return lowpass(out, 4500)
 
 
-def down():
-    # 倒れた「ポワン」: 上がって下がる音
+def hurt():
+    # 当たった「ゴスッ」: 鈍い胴 + 短いざらつき + 下がる 2 本の音(少し揺れる、うめき)
     out = silence(0.3)
-    tone(out, 0, 0.3, 520, 260, gain=0.8, decay=9, bend=0.7)
-    tone(out, 0, 0.3, 1040, 520, gain=0.25, decay=12, bend=0.7)
-    return lowpass(out, 5000)
+    mix(out, click(151), gain=0.4)
+    mix(out, thump(0.17, 170, 62, 17, 2.1), gain=0.8)
+    mix(out, burst(153, 0.03, 1400, 700, 0.9, 110), gain=0.45)
+    tone(out, 0.02, 0.25, 430, 205, gain=0.36, decay=10, bend=0.6)
+    tone(out, 0.025, 0.22, 645, 300, gain=0.14, decay=13, bend=0.6)
+    return lowpass(out, 4800)
+
+
+def down():
+    # 倒れた「ドサッ・ポワン」: 床に落ちる低い胴とざらつき + 上がって下がる 2 本の音 + 小さな響き
+    out = silence(0.36)
+    mix(out, thump(0.16, 120, 50, 20, 1.8), gain=0.7)
+    mix(out, burst(161, 0.09, 900, 300, 1.0, 34, mode=0), gain=0.4)
+    tone(out, 0.02, 0.3, 540, 250, gain=0.6, decay=9, bend=0.7)
+    tone(out, 0.02, 0.3, 1080, 500, gain=0.18, decay=12, bend=0.7)
+    lowpass(out, 5000)
+    return reverb(out, 0.12, size=0.55, damp=0.5, wet=0.12)
 
 
 # ---------- Phase 5 で足した音(events のうち音の無かった物) ----------

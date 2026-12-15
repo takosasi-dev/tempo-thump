@@ -512,7 +512,7 @@ func _draw_enemy(e: Dictionary, now: int, lit: bool) -> void:
 			view.draw_line(c + Vector2(-f * (66 + 26 * i), -20 + 20 * i), c + Vector2(-f * (136 + 26 * i), -20 + 20 * i), Color(Kit.C_TEXT, 0.6 * a), 4.0)
 	var sh: Dictionary = art.get(EnemyArt.thing_of(e), {})
 	if not sh.is_empty():
-		_draw_art(sh, EnemyArt.pick(e, _beat_pos(), fd["t"], fx.hurt_t(int(e["id"]), now)), base, f, EnemyArt.tell_tint(e, a), lit)
+		_draw_art(sh, EnemyArt.pick(e, _beat_pos(), fd["t"], fx.hurt_t(int(e["id"]), now), fx.look_of(int(e["id"]), now, snap["boss_phase"])), base, f, EnemyArt.tell_tint(e, a), lit)
 	if (e["state"] == "attack" or e["state"] == "rush") and e["count"] == null:
 		view.draw_string(Kit.font(), base + Vector2(-12, -ENEMY_H - 30), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Kit.C_ATTACK)
 	_draw_count(e, base + Vector2(0, -ENEMY_H - 46))
@@ -544,7 +544,7 @@ func _draw_boss(e: Dictionary, now: int, lit: bool) -> void:
 		draw_sheet(view, props, "drum", 0, base + Vector2(f * B.BOSS_DRUM_DX, 0), f, Color(1, 1, 1, a))
 	var sh: Dictionary = art.get(e["kind"], {})
 	if not sh.is_empty():
-		_draw_art(sh, EnemyArt.pick(e, _beat_pos(), fd["t"], fx.hurt_t(int(e["id"]), now)), base, f, EnemyArt.tell_tint(e, a), lit)
+		_draw_art(sh, EnemyArt.pick(e, _beat_pos(), fd["t"], fx.hurt_t(int(e["id"]), now), fx.look_of(int(e["id"]), now, snap["boss_phase"])), base, f, EnemyArt.tell_tint(e, a), lit)
 	if e["guard"] and not props.is_empty():  # 構えの型: 前に大きな盾(崩れたら消える)
 		draw_sheet(view, props, "shield", 0, base + Vector2(f * B.BOSS_SHIELD_DX, 0), f, Color(1, 1, 1, a))
 	if now - _stagger_at < B.JUDGE_TEXT_MS:

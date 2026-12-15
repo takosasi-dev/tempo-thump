@@ -9,6 +9,7 @@ NEAR, FAR = -0.32, 0.32
 RANGES = {
     "idle": (1, 48), "walk": (61, 108), "tell_fist": (121, 144), "fist": (161, 184), "tell_slam": (201, 224), "slam": (241, 264),
     "tell_rush": (281, 304), "rush": (321, 344), "drum": (361, 384), "down": (401, 448),
+    "hurt": (461, 484), "stagger": (501, 524), "broken": (541, 588), "tell_fast": (601, 624),
 }
 SPECS = {
     "idle": {"loop": True, "beats": 2, "per_beat": 4},
@@ -21,6 +22,11 @@ SPECS = {
     "rush": {"loop": True, "beats": 1, "per_beat": 4},
     "drum": {"loop": True, "beats": 1, "marks": {"hit": 361}},
     "down": {"loop": False, "beats": 2, "per_beat": 4},
+    # Phase 5 の残り: 殴られた・崩れ(殴りを消された)・構えが崩れた・速い拳の予兆
+    "hurt": {"loop": False, "beats": 1, "per_beat": 4},
+    "stagger": {"loop": False, "beats": 1, "per_beat": 4},
+    "broken": {"loop": True, "beats": 2, "per_beat": 2},
+    "tell_fast": {"loop": True, "beats": 1, "per_beat": 4},
 }
 
 # 構え: 前かがみで長い腕を下げ、大きな拳を前に
@@ -44,6 +50,20 @@ KNEEL = {**STANCE, "spine": 30, "head": 20, "arm_n": 5, "fore_n": 10, "arm_f": 0
          "thigh_n": 85, "shin_n": -120, "thigh_f": 20, "shin_f": -110}
 FALL = {"hips": -55, "spine": -10, "head": 20, "arm_n": -110, "fore_n": 20, "arm_f": -120, "fore_f": 10,
         "thigh_n": 70, "shin_n": -80, "thigh_f": 40, "shin_f": -40}
+# 殴られた: 頭と胸がのけぞる(拳は胸の高さまで。頭より上げると拳の予兆の形に見える)
+FLINCH = {**STANCE, "spine": -18, "head": 32, "arm_n": 34, "fore_n": 78, "arm_f": 40, "fore_f": 70, "thigh_n": 30, "shin_n": -42}
+# 崩れ(殴る拍の頭に先に当てられて殴りを消された): 大きくのけぞって後ずさり、両腕が後ろへ投げ出される → 前へ崩れて腕がだらり
+# (拳を上げると予兆の「振り上げる」と同じ形に見えるので、腕は上げない)
+REEL = {"spine": -34, "head": 34, "arm_n": -80, "fore_n": 20, "arm_f": -60, "fore_f": 24,
+        "thigh_n": -28, "shin_n": -12, "thigh_f": 22, "shin_f": -42}
+SLUMP = {**STANCE, "spine": 26, "head": 26, "arm_n": 2, "fore_n": 8, "arm_f": -4, "fore_f": 8,
+         "thigh_n": 32, "shin_n": -54, "thigh_f": -12, "shin_f": -34}
+# 構えが崩れた(構えの型で強い殴りを受けた): 腕を下ろして広げ、頭が揺れてふらつく(盾は画面が消す)
+DAZED = {**STANCE, "spine": -2, "head": 20, "arm_n": -10, "fore_n": 8, "arm_f": -16, "fore_f": 6,
+         "thigh_n": 16, "shin_n": -20, "thigh_f": -10, "shin_f": -14}
+# 速い拳の予兆: 身を沈めて前へかがみ、手前の拳を腰の横へ引き絞る(拳の予兆の「頭の上へ振り上げる」と違う形)
+WIND_FAST = {**STANCE, "spine": 28, "head": -18, "arm_n": -72, "fore_n": 104, "arm_f": 64, "fore_f": 72,
+             "thigh_n": 42, "shin_n": -56, "thigh_f": -28, "shin_f": -20}
 LIE = {"hips": -86, "spine": -4, "head": 14, "arm_n": -160, "fore_n": 10, "arm_f": -165, "fore_f": 5,
        "thigh_n": 26, "shin_n": -50, "thigh_f": 10, "shin_f": -24}
 
@@ -103,7 +123,7 @@ def build(kit, look):
         add("box", f"shin_{side}", (0.22, 0.22, 0.36), (0, y / 2, 0.3), dk(legs), f"shin_{side}")
         add("box", f"foot_{side}", (0.34, 0.24, 0.14), (0.08, y / 2, 0.07), dk(dark(legs, 0.7)), f"shin_{side}")
     # 予兆の光る拳(使う拳を少し大きく包む)
-    add("ball", "hot_n", (0.3, 0.28, 0.28), (0.04, NEAR - 0.03, 0.64), P["hot"], "fore_n", ranges=["tell_fist", "tell_slam", "tell_rush"], steps=(1, 1, 1))
+    add("ball", "hot_n", (0.3, 0.28, 0.28), (0.04, NEAR - 0.03, 0.64), P["hot"], "fore_n", ranges=["tell_fist", "tell_slam", "tell_rush", "tell_fast"], steps=(1, 1, 1))
     add("ball", "hot_f", (0.29, 0.27, 0.27), (0.04, FAR - 0.03, 0.64), dark(P["hot"], 0.85), "fore_f", ranges=["tell_slam", "tell_rush"], steps=(1, 1, 1))
     if look.get("extras"):
         look["extras"](kit, add)
@@ -152,6 +172,25 @@ def build(kit, look):
     pose(423, FALL, (-0.3, -0.5))
     pose(435, LIE, (-0.4, -0.78))
     pose(449, LIE, (-0.4, -0.8))
+    pose(453, LIE, (-0.4, -0.8))  # 後ろに動きを足しても倒れるの尻のコマを変えない(取っ手を平らに)
+    # 殴られた(1 拍、最後のコマのまま)
+    pose(461, FLINCH, (-0.14, -0.04))
+    pose(467, {**FLINCH, "spine": -24, "head": 36}, (-0.18, -0.05))
+    pose(475, {**FLINCH, "spine": -6, "head": 18}, (-0.1, -0.03))
+    pose(485, {**FLINCH, "spine": 4, "head": 8, "fore_n": 60}, (-0.05, -0.02))
+    # 崩れ(1 拍、最後のコマのまま)
+    pose(501, REEL, (-0.16, -0.04))
+    pose(507, {**REEL, "spine": -40, "head": 38, "arm_n": -95, "arm_f": -75}, (-0.3, -0.06))
+    pose(515, {**SLUMP, "spine": 12, "head": 30}, (-0.36, -0.12))
+    pose(525, SLUMP, (-0.36, -0.16))
+    # 構えが崩れた(2 拍の繰り返し): 左右にふらつく
+    for f, a, x in ((541, DAZED, 0.0), (553, {**DAZED, "spine": 6, "head": -6}, 0.06), (565, DAZED, 0.0),
+                    (577, {**DAZED, "spine": -10, "head": 28}, -0.06), (589, DAZED, 0.0)):
+        pose(f, a, (x, -0.04))
+    # 速い拳の予兆(1 拍の繰り返し): 引き絞った拳が前後に速く震える
+    shake = {**WIND_FAST, "spine": WIND_FAST["spine"] + 6, "arm_n": WIND_FAST["arm_n"] - 10}
+    for k, a in enumerate((WIND_FAST, shake, WIND_FAST, shake, WIND_FAST)):
+        pose(601 + 6 * k, a, (-0.04 - 0.05 * (k % 2), -0.16))
 
     return {
         "size_px": (880, 640),

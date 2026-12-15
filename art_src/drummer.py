@@ -26,4 +26,4 @@ def _more(pose, stance):
 def build(kit):
     return _thug.build(kit, {"body": P["drummer"], "fist": P["drummer"], "gear": "beanie", "hot_fist": False, "extras": _drum,
                              "poses": {"stance": READY}, "pose_more": _more,
-                             "anims": ["idle", "drum", "knock", "down"]})
+                             "anims": ["idle", "drum", "knock", "down", "hurt"]})
