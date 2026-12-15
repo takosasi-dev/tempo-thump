@@ -1,4 +1,4 @@
-# BeatBrawl の色の表(Blender の台本が使う)。ui/kit.gd の PALETTE と同じ値を持つ(共通 §5.2)。変えたら両方を直す。
+# TempoThump の色の表(Blender の台本が使う)。ui/kit.gd の PALETTE と同じ値を持つ(共通 §5.2)。変えたら両方を直す。
 PALETTE = {
     "skin": "#E9B48A",
     "hair": "#2B2233",

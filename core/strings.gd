@@ -2,8 +2,8 @@
 # 文言を足したら tools/subset_font.py を回し直す(同梱の字体はここの文字に絞ってある。tests/test_font.gd が見る)。
 extends RefCounted
 
-const TITLE := "BeatBrawl"
-const SUBTITLE := "ビート殴りアクション(仮称)"
+const TITLE := "TempoThump"
+const SUBTITLE := "ビート殴りアクション"
 const ON := "入"
 const OFF := "切"
 const BACK := "もどる"
